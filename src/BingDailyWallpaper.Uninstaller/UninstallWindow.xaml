@@ -1,0 +1,82 @@
+<Window x:Class="BingDailyWallpaper.Uninstaller.UninstallWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="卸载 BingDailyWallpaper"
+        Width="480"
+        Height="290"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        Background="#F8FAFC"
+        FontFamily="Microsoft YaHei UI, Segoe UI"
+        Icon="pack://application:,,,/Assets/app.ico">
+    <Grid Margin="26,22,26,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="18" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <Image Source="pack://application:,,,/Assets/logo.png"
+                   Width="44"
+                   Height="44"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
+            <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="卸载 BingDailyWallpaper v0.1"
+                           FontSize="17"
+                           FontWeight="Bold"
+                           Foreground="#111827" />
+                <TextBlock Text="从您的计算机移除 BingDailyWallpaper 程序"
+                           FontSize="12.5"
+                           Foreground="#6B7280"
+                           Margin="0,3,0,0" />
+            </StackPanel>
+        </StackPanel>
+
+        <Border Grid.Row="2"
+                Background="White"
+                BorderBrush="#E2E8F0"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="16,14">
+            <StackPanel>
+                <TextBlock x:Name="MessageText"
+                           Text="确定要卸载 BingDailyWallpaper 吗？您以前下载保存在照片目录中的 1080P / 4K 壁纸图片将被完整保留。"
+                           FontSize="13"
+                           Foreground="#374151"
+                           TextWrapping="Wrap" />
+                <CheckBox x:Name="RemoveConfigCheckBox"
+                          Content="同时删除应用配置文件与日志缓存（仍保留已下载的壁纸图片）"
+                          FontSize="12.5"
+                          Foreground="#4B5563"
+                          Margin="0,14,0,0" />
+            </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="3"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="0,16,0,0">
+            <Button x:Name="CancelBtn"
+                    Content="取消"
+                    Width="92"
+                    Height="34"
+                    Margin="0,0,10,0"
+                    Background="White"
+                    BorderBrush="#CBD5E1"
+                    Cursor="Hand"
+                    Click="OnCancelClick" />
+            <Button x:Name="UninstallBtn"
+                    Content="确认卸载"
+                    Width="110"
+                    Height="34"
+                    Background="#DC2626"
+                    Foreground="White"
+                    FontWeight="SemiBold"
+                    BorderThickness="0"
+                    Cursor="Hand"
+                    Click="OnConfirmUninstallClick" />
+        </StackPanel>
+    </Grid>
+</Window>

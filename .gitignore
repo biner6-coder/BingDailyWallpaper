@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+.nuget/
+.dotnet_home/
+.build_staging/
+src/BingDailyWallpaper.Setup/Payload/
+dist/
+BingDailyWallpaper_v0.1.exe
+开发要求.txt

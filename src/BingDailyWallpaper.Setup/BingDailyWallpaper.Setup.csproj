@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>BingDailyWallpaper_v0.1</AssemblyName>
+    <RootNamespace>BingDailyWallpaper.Setup</RootNamespace>
+    <Version>0.1.0</Version>
+    <FileVersion>0.1.0.0</FileVersion>
+    <Product>BingDailyWallpaper Setup</Product>
+    <Description>BingDailyWallpaper v0.1 Installer</Description>
+    <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\..\assets\app.ico" Link="Assets\app.ico" />
+    <Resource Include="..\..\assets\logo.png" Link="Assets\logo.png" />
+    <EmbeddedResource Include="Payload\payload.zip" Condition="Exists('Payload\payload.zip')" LogicalName="payload.zip" />
+  </ItemGroup>
+</Project>
