@@ -11,10 +11,10 @@ fetches Microsoft Bing's daily wallpaper in 1080P and 4K UHD on your schedule, s
 
 [中文](README.md) · **English**
 
-<a href="https://github.com/fengbiner6-coder/BingDailyWallpaper/releases/latest"><img alt="Download EXE" src="https://img.shields.io/badge/Download%20EXE-0d9f6e?style=for-the-badge&logo=windows&logoColor=white"></a>
+<a href="https://github.com/biner6-coder/BingDailyWallpaper/releases/latest"><img alt="Download EXE" src="https://img.shields.io/badge/Download%20EXE-0d9f6e?style=for-the-badge&logo=windows&logoColor=white"></a>
 <a href="#install"><img alt="Install" src="https://img.shields.io/badge/Install-1f6feb?style=for-the-badge&logo=powershell&logoColor=white"></a>
 
-<a href="https://github.com/fengbiner6-coder/BingDailyWallpaper/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/pengchujin/BingDailyWallpaper?style=flat-square&label=version&color=2997ff"></a>
+<a href="https://github.com/biner6-coder/BingDailyWallpaper/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/pengchujin/BingDailyWallpaper?style=flat-square&label=version&color=2997ff"></a>
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-555555?style=flat-square"></a>
 <img alt="Windows 10 / 11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078d4?style=flat-square&logo=windows&logoColor=white">
 <img alt="Zero Extra Dependencies" src="https://img.shields.io/badge/runtime-self--contained-0d9f6e?style=flat-square">
@@ -44,7 +44,7 @@ fetches Microsoft Bing's daily wallpaper in 1080P and 4K UHD on your schedule, s
 
 The installer bundles a self-contained runtime — no separate `.NET` download is required on a clean Windows 10 or Windows 11 PC.
 
-1. Download `BingDailyWallpaper_v0.1.exe` from [Releases](https://github.com/fengbiner6-coder/BingDailyWallpaper/releases/latest).
+1. Download `BingDailyWallpaper_v0.1.exe` from [Releases](https://github.com/biner6-coder/BingDailyWallpaper/releases/latest).
 2. Run the setup wizard:
    - Choose any installation folder (defaults to `C:\Program Files\BingDailyWallpaper`).
    - Choose whether to create a **Desktop** shortcut, a **Start Menu** shortcut, and **Start with Windows**.

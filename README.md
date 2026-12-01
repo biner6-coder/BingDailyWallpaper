@@ -11,10 +11,10 @@
 
 **中文** · [English](README.en.md)
 
-<a href="https://github.com/fengbiner6-coder/BingDailyWallpaper/releases/latest"><img alt="下载安装包" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20EXE-0d9f6e?style=for-the-badge&logo=windows&logoColor=white"></a>
+<a href="https://github.com/biner6-coder/BingDailyWallpaper/releases/latest"><img alt="下载安装包" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20EXE-0d9f6e?style=for-the-badge&logo=windows&logoColor=white"></a>
 <a href="#安装"><img alt="安装说明" src="https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E8%AF%B4%E6%98%8E-1f6feb?style=for-the-badge&logo=powershell&logoColor=white"></a>
 
-<a href="https://github.com/fengbiner6-coder/BingDailyWallpaper/releases/latest"><img alt="版本" src="https://img.shields.io/github/v/release/pengchujin/BingDailyWallpaper?style=flat-square&label=%E7%89%88%E6%9C%AC&color=2997ff"></a>
+<a href="https://github.com/biner6-coder/BingDailyWallpaper/releases/latest"><img alt="版本" src="https://img.shields.io/github/v/release/pengchujin/BingDailyWallpaper?style=flat-square&label=%E7%89%88%E6%9C%AC&color=2997ff"></a>
 <a href="LICENSE"><img alt="许可证 MIT" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-555555?style=flat-square"></a>
 <img alt="Windows 10 / 11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078d4?style=flat-square&logo=windows&logoColor=white">
 <img alt="零第三方依赖" src="https://img.shields.io/badge/%E4%BE%9D%E8%B5%96-%E8%87%AA%E5%8C%85%E5%90%AB%E5%85%8D%E8%A3%85%E7%8E%AF%E5%A2%83-0d9f6e?style=flat-square">
@@ -44,7 +44,7 @@
 
 安装包内置了完整运行时，不需要额外安装 `.NET` 或任何运行库，装完也能随时干净卸载。
 
-1. 到 [Releases](https://github.com/fengbiner6-coder/BingDailyWallpaper/releases/latest) 下载最新的 `BingDailyWallpaper_v0.1.exe`。
+1. 到 [Releases](https://github.com/biner6-coder/BingDailyWallpaper/releases/latest) 下载最新的 `BingDailyWallpaper_v0.1.exe`。
 2. 双击运行安装向导：
    - 选择安装目录（默认 `C:\Program Files\BingDailyWallpaper`，也可以改到其他盘）。
    - 按需勾选「生成桌面快速启动图标」「在开始菜单建立快速启动图标」和「开机自动启动」。
