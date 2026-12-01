@@ -19,6 +19,9 @@ public static class ScreenshotExporter
 
         try
         {
+            ThemeService.ApplyTheme(AppThemeMode.Light);
+            LocalizationService.ApplyLanguage("zh-CN");
+
             var settingsSvc = new SettingsService();
             var settings = settingsSvc.Load();
             var demo1080 = Path.Combine(tempDir, "Pictures", "1080P");
@@ -84,30 +87,38 @@ public static class ScreenshotExporter
                 Left = -10000,
                 Top = -10000,
                 ShowActivated = false,
-                Width = 1040,
-                Height = 700
+                Width = 1060,
+                Height = 720
             };
 
             mainWin.Show();
-            mainWin.Measure(new System.Windows.Size(1040, 700));
-            mainWin.Arrange(new Rect(0, 0, 1040, 700));
+            mainWin.Measure(new System.Windows.Size(1060, 720));
+            mainWin.Arrange(new Rect(0, 0, 1060, 720));
             mainWin.UpdateLayout();
 
             PumpDispatcher(650);
-            SaveWindowContentPng(mainWin, Path.Combine(outputDir, "today.png"), 1040, 700);
+            SaveWindowContentPng(mainWin, Path.Combine(outputDir, "today.png"), 1060, 720);
 
             if (mainWin.FindName("NavHistoryRadio") is System.Windows.Controls.RadioButton navHistory)
             {
                 navHistory.IsChecked = true;
                 PumpDispatcher(650);
-                SaveWindowContentPng(mainWin, Path.Combine(outputDir, "history.png"), 1040, 700);
+                SaveWindowContentPng(mainWin, Path.Combine(outputDir, "history.png"), 1060, 720);
             }
 
             if (mainWin.FindName("NavSettingsRadio") is System.Windows.Controls.RadioButton navSettings)
             {
                 navSettings.IsChecked = true;
                 PumpDispatcher(300);
-                SaveWindowContentPng(mainWin, Path.Combine(outputDir, "settings.png"), 1040, 700);
+                SaveWindowContentPng(mainWin, Path.Combine(outputDir, "settings.png"), 1060, 720);
+
+                // Also export Dark Theme screenshot!
+                if (mainWin.FindName("ThemeDarkRadio") is System.Windows.Controls.RadioButton darkRadio)
+                {
+                    darkRadio.IsChecked = true;
+                    PumpDispatcher(300);
+                    SaveWindowContentPng(mainWin, Path.Combine(outputDir, "dark.png"), 1060, 720);
+                }
             }
 
             mainWin.Close();

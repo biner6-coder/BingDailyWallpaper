@@ -1,13 +1,14 @@
 using System.Threading;
 using System.Windows;
+using BingDailyWallpaper.Models;
 using BingDailyWallpaper.Services;
 
 namespace BingDailyWallpaper;
 
 public partial class App : System.Windows.Application
 {
-    private const string SingleInstanceMutexName = @"Local\BingDailyWallpaper_SingleInstance_Mutex_v01";
-    private const string ActivateEventName = @"Local\BingDailyWallpaper_Activate_Event_v01";
+    private const string SingleInstanceMutexName = @"Local\BingDailyWallpaper_SingleInstance_Mutex";
+    private const string ActivateEventName = @"Local\BingDailyWallpaper_Activate_Event";
 
     private Mutex? _instanceMutex;
     private EventWaitHandle? _activateEvent;
@@ -49,19 +50,29 @@ public partial class App : System.Windows.Application
 
         DispatcherUnhandledException += (_, args) =>
         {
-            LoggerService.Error("未处理的 UI 异常", args.Exception);
+            LoggerService.Error("Unhandled UI exception", args.Exception);
             args.Handled = true;
         };
 
         AppPaths.EnsureDataDirectories();
-        LoggerService.Info("BingDailyWallpaper v0.1 启动");
+        LoggerService.Info($"BingDailyWallpaper v{AppInfo.Version} started");
 
         var settingsService = new SettingsService();
+        var initialSettings = settingsService.Load();
+
+        // Apply saved theme and language BEFORE creating UI controls
+        ThemeService.ApplyTheme(initialSettings.Theme);
+        LocalizationService.ApplyLanguage(initialSettings.Language);
+
         _historyService = new HistoryService();
         var bingApi = new BingApiService();
         _coordinator = new WallpaperCoordinatorService(settingsService, _historyService, bingApi);
 
         _mainWindow = new MainWindow(_coordinator, _historyService, RequestTrueExit);
+        _mainWindow.SourceInitialized += (_, _) =>
+        {
+            ThemeService.ApplyWindowTitleBarTheme(_mainWindow, _coordinator.CurrentSettings.Theme == AppThemeMode.Dark);
+        };
         _mainWindow.Closing += (_, cancelArgs) =>
         {
             if (!_isExiting && _coordinator.CurrentSettings.MinimizeToTrayOnClose)
@@ -89,7 +100,7 @@ public partial class App : System.Windows.Application
         }
         else
         {
-            LoggerService.Info("以开机静默模式驻留系统托盘运行");
+            LoggerService.Info("Running minimized in system tray");
         }
     }
 
@@ -115,7 +126,7 @@ public partial class App : System.Windows.Application
         }
         catch (Exception ex)
         {
-            LoggerService.Warn($"初始化单实例唤醒监听失败: {ex.Message}");
+            LoggerService.Warn($"Single-instance IPC listener warning: {ex.Message}");
         }
     }
 
@@ -134,6 +145,7 @@ public partial class App : System.Windows.Application
             _mainWindow.WindowState = WindowState.Normal;
         }
 
+        ThemeService.ApplyWindowTitleBarTheme(_mainWindow, _coordinator?.CurrentSettings.Theme == AppThemeMode.Dark);
         _mainWindow.Activate();
         _mainWindow.Topmost = true;
         _mainWindow.Topmost = false;
@@ -146,7 +158,7 @@ public partial class App : System.Windows.Application
             return;
 
         _isExiting = true;
-        LoggerService.Info("正在退出 BingDailyWallpaper");
+        LoggerService.Info("Exiting BingDailyWallpaper");
 
         try { _ipcCts?.Cancel(); } catch { }
         try { _trayService?.Dispose(); } catch { }

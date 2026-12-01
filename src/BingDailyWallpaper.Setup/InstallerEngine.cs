@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Win32;
 
 namespace BingDailyWallpaper.Setup;
@@ -13,15 +14,14 @@ public sealed class SetupOptions
         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
         "BingDailyWallpaper");
 
+    public string Language { get; set; } = SetupLocalization.DetectDefaultLanguage();
+
     public bool CreateDesktopShortcut { get; set; } = true;
 
     public bool CreateStartMenuShortcut { get; set; } = true;
 
     public bool EnableAutoStart { get; set; } = true;
 
-    /// <summary>
-    /// Optional override paths for isolated automated testing.
-    /// </summary>
     public string? CustomDesktopFolder { get; set; }
 
     public string? CustomStartMenuProgramsFolder { get; set; }
@@ -32,7 +32,8 @@ public sealed class SetupOptions
 public sealed class InstallManifest
 {
     public string AppName { get; set; } = "BingDailyWallpaper";
-    public string Version { get; set; } = "0.1";
+    public string Version { get; set; } = "0.2";
+    public string Language { get; set; } = "zh-CN";
     public string InstallDirectory { get; set; } = string.Empty;
     public string DesktopShortcutPath { get; set; } = string.Empty;
     public string StartMenuFolderPath { get; set; } = string.Empty;
@@ -42,7 +43,7 @@ public sealed class InstallManifest
 public static class InstallerEngine
 {
     public const string AppDisplayName = "BingDailyWallpaper";
-    public const string AppVersion = "0.1";
+    public const string AppVersion = "0.2";
     public const string UninstallSubKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BingDailyWallpaper";
 
     public static async Task InstallAsync(
@@ -50,11 +51,13 @@ public static class InstallerEngine
         IProgress<(int Percent, string Message)>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        var loc = SetupLocalization.GetTable(options.Language);
         var installDir = Path.GetFullPath(options.InstallDirectory.Trim());
-        progress?.Report((5, "正在检查运行中的旧版本进程..."));
+
+        progress?.Report((5, loc["StepStopOld"]));
         StopExistingProcesses();
 
-        progress?.Report((12, $"正在创建安装目录：{installDir}"));
+        progress?.Report((12, string.Format(loc["StepCreateDirFmt"], installDir)));
         Directory.CreateDirectory(installDir);
 
         await Task.Run(() =>
@@ -73,8 +76,8 @@ public static class InstallerEngine
                     var relPath = Path.GetRelativePath(setupBaseDir, srcFile);
                     var fileName = Path.GetFileName(srcFile);
 
-                    // Skip Setup's own entry binaries
-                    if (fileName.StartsWith("BingDailyWallpaper_v0.1.", StringComparison.OrdinalIgnoreCase))
+                    // Skip Setup's own entry binaries (e.g. BingDailyWallpaper_v0.2-windows-x64.*)
+                    if (fileName.StartsWith("BingDailyWallpaper_v", StringComparison.OrdinalIgnoreCase))
                         continue;
 
                     var dstFile = Path.Combine(installDir, relPath);
@@ -87,14 +90,14 @@ public static class InstallerEngine
                     if (rtCopied % 15 == 0 || rtCopied == rtTotal)
                     {
                         int pct = 15 + (int)(rtCopied * 45.0 / rtTotal);
-                        progress?.Report((pct, $"正在部署运行时组件 ({rtCopied}/{rtTotal})..."));
+                        progress?.Report((pct, string.Format(loc["StepRuntimeFmt"], rtCopied, rtTotal)));
                     }
                 }
             }
 
             // 2. Extract application & uninstaller binaries from payload.zip
             using var payloadStream = LoadEmbeddedPayloadStream()
-                ?? throw new InvalidOperationException("安装包内未找到应用程序数据流 (payload.zip)。");
+                ?? throw new InvalidOperationException("Embedded payload.zip stream missing.");
 
             using var archive = new ZipArchive(payloadStream, ZipArchiveMode.Read);
             int totalEntries = Math.Max(1, archive.Entries.Count);
@@ -126,17 +129,18 @@ public static class InstallerEngine
 
                 processed++;
                 int pct = 60 + (int)(processed * 18.0 / totalEntries);
-                progress?.Report((pct, $"正在安装主程序组件 ({processed}/{totalEntries})：{entry.Name}"));
+                progress?.Report((pct, string.Format(loc["StepAppFmt"], processed, totalEntries)));
             }
         }, cancellationToken).ConfigureAwait(false);
 
         var mainExePath = Path.Combine(installDir, "BingDailyWallpaper.exe");
         var uninstallExePath = Path.Combine(installDir, "Uninstall.exe");
 
+        progress?.Report((82, loc["StepShortcuts"]));
+
         string createdDesktopShortcut = string.Empty;
         if (options.CreateDesktopShortcut)
         {
-            progress?.Report((80, "正在生成桌面快速启动图标..."));
             var desktopDir = !string.IsNullOrWhiteSpace(options.CustomDesktopFolder)
                 ? options.CustomDesktopFolder!
                 : TryGetWritableFolder(
@@ -148,14 +152,13 @@ public static class InstallerEngine
                 shortcutFilePath: createdDesktopShortcut,
                 targetExePath: mainExePath,
                 workingDirectory: installDir,
-                description: "BingDailyWallpaper - 微软必应每日高清壁纸",
+                description: "BingDailyWallpaper",
                 iconPath: mainExePath);
         }
 
         string createdStartMenuFolder = string.Empty;
         if (options.CreateStartMenuShortcut)
         {
-            progress?.Report((86, "正在建立开始菜单快速启动图标..."));
             var programsRoot = !string.IsNullOrWhiteSpace(options.CustomStartMenuProgramsFolder)
                 ? options.CustomStartMenuProgramsFolder!
                 : TryGetWritableFolder(
@@ -169,21 +172,29 @@ public static class InstallerEngine
                 shortcutFilePath: Path.Combine(createdStartMenuFolder, "BingDailyWallpaper.lnk"),
                 targetExePath: mainExePath,
                 workingDirectory: installDir,
-                description: "启动 BingDailyWallpaper",
+                description: "BingDailyWallpaper",
                 iconPath: mainExePath);
 
             if (File.Exists(uninstallExePath))
             {
+                var uninstLinkName = options.Language switch
+                {
+                    "zh-TW" => "解除安裝 BingDailyWallpaper.lnk",
+                    "en-US" => "Uninstall BingDailyWallpaper.lnk",
+                    "ja-JP" => "BingDailyWallpaper をアンインストール.lnk",
+                    "ko-KR" => "BingDailyWallpaper 제거.lnk",
+                    _ => "卸载 BingDailyWallpaper.lnk"
+                };
                 ShortcutHelper.CreateShortcut(
-                    shortcutFilePath: Path.Combine(createdStartMenuFolder, "卸载 BingDailyWallpaper.lnk"),
+                    shortcutFilePath: Path.Combine(createdStartMenuFolder, uninstLinkName),
                     targetExePath: uninstallExePath,
                     workingDirectory: installDir,
-                    description: "卸载 BingDailyWallpaper",
+                    description: "Uninstall BingDailyWallpaper",
                     iconPath: uninstallExePath);
             }
         }
 
-        progress?.Report((92, "正在注册控制面板卸载信息..."));
+        progress?.Report((92, loc["StepRegistry"]));
         var installedSizeKb = CalculateDirectorySizeKb(installDir);
         string regScope = RegisterUninstallerInControlPanel(installDir, mainExePath, uninstallExePath, installedSizeKb, options.PreferUserRegistry);
 
@@ -199,10 +210,14 @@ public static class InstallerEngine
             }
         }
 
+        // Persist user's chosen setup language into app settings.json so app opens in that language immediately
+        PersistInitialLanguageToAppSettings(options.Language);
+
         var manifest = new InstallManifest
         {
             AppName = AppDisplayName,
             Version = AppVersion,
+            Language = options.Language,
             InstallDirectory = installDir,
             DesktopShortcutPath = createdDesktopShortcut,
             StartMenuFolderPath = createdStartMenuFolder,
@@ -212,7 +227,33 @@ public static class InstallerEngine
         var manifestJson = JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true });
         await File.WriteAllTextAsync(Path.Combine(installDir, "install-info.json"), manifestJson, cancellationToken).ConfigureAwait(false);
 
-        progress?.Report((100, "BingDailyWallpaper v0.1 安装完成！"));
+        progress?.Report((100, loc["InstalledTitle"]));
+    }
+
+    private static void PersistInitialLanguageToAppSettings(string languageCode)
+    {
+        try
+        {
+            var dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BingDailyWallpaper");
+            Directory.CreateDirectory(dataDir);
+            var settingsPath = Path.Combine(dataDir, "settings.json");
+
+            JsonObject rootObj;
+            if (File.Exists(settingsPath))
+            {
+                rootObj = JsonNode.Parse(File.ReadAllText(settingsPath)) as JsonObject ?? new JsonObject();
+            }
+            else
+            {
+                rootObj = new JsonObject();
+            }
+
+            rootObj["Language"] = languageCode;
+            File.WriteAllText(settingsPath, rootObj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch
+        {
+        }
     }
 
     public static void LaunchInstalledApp(string installDir)
@@ -223,7 +264,6 @@ public static class InstallerEngine
 
         try
         {
-            // Launch via explorer.exe so app runs under standard interactive desktop user context
             Process.Start(new ProcessStartInfo
             {
                 FileName = "explorer.exe",

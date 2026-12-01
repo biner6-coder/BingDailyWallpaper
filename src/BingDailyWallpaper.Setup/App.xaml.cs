@@ -56,6 +56,8 @@ public partial class App : System.Windows.Application
         {
             if (arg.StartsWith("--dir=", StringComparison.OrdinalIgnoreCase))
                 opts.InstallDirectory = arg["--dir=".Length..].Trim('"');
+            else if (arg.StartsWith("--lang=", StringComparison.OrdinalIgnoreCase))
+                opts.Language = arg["--lang=".Length..].Trim('"');
             else if (arg.StartsWith("--desktop=", StringComparison.OrdinalIgnoreCase))
                 opts.CreateDesktopShortcut = bool.Parse(arg["--desktop=".Length..]);
             else if (arg.StartsWith("--startmenu=", StringComparison.OrdinalIgnoreCase))

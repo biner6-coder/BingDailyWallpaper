@@ -26,9 +26,12 @@ internal static class Program
             TestDefaultAndCustomSettings(tempRoot);
             TestBingJsonParsingAndFileNaming();
             await TestDownloadModesAndPreferred4KAsync(tempRoot);
+            await TestPastWallpapersDownloadAsync(tempRoot);
             TestScheduleAndMissedBootCatchUp();
             TestAutoCleanupRetentionAndDisableToggle(tempRoot);
             TestHistoryFolderDiscovery(tempRoot);
+            TestFiveLanguagesAndThemes(tempRoot);
+            TestGitHubUpdateChecker();
         }
         finally
         {
@@ -235,6 +238,123 @@ internal static class Program
 
         Assert(items.Count == 2, "HistoryService pairs 1080P & 4K of same date into unified entry");
         Assert(items[0].Date == "2026-12-01" && items[1].ResolutionBadge == "4K + 1080P", "History sorted newest first with accurate resolution badge");
+    }
+
+    private static async Task TestPastWallpapersDownloadAsync(string tempRoot)
+    {
+        var fakeJpeg = new byte[8192];
+        fakeJpeg[0] = 0xFF;
+        fakeJpeg[1] = 0xD8;
+        fakeJpeg[2] = 0xFF;
+
+        using var httpClient = new HttpClient(new MockMultiDayBingHandler(fakeJpeg));
+        using var api = new BingApiService(httpClient);
+
+        var pastList = await api.FetchRecentMetadataListAsync("zh-CN", count: 3, includeToday: false);
+        Assert(pastList.Count == 3 && pastList[0].Date == "2026-11-30" && pastList[2].Date == "2026-11-28",
+            "FetchRecentMetadataListAsync skips today and returns exact past 3 days");
+
+        var s = new AppSettings
+        {
+            DownloadMode = DownloadResolutionMode.Both,
+            Folder1080P = Path.Combine(tempRoot, "past_1080"),
+            Folder4K = Path.Combine(tempRoot, "past_4k"),
+            Region = "zh-CN"
+        };
+        var histSvc = new HistoryService(Path.Combine(tempRoot, "past_hist.json"));
+        using var coord = new WallpaperCoordinatorService(new SettingsService(Path.Combine(tempRoot, "past_settings.json")), histSvc, api);
+        int count = await coord.DownloadPastWallpapersAsync(3, s);
+        var savedHistory = histSvc.GetAvailableHistory(s);
+
+        Assert(count == 3 && savedHistory.Count == 3, "DownloadPastWallpapersAsync downloads and imports all past days into History");
+    }
+
+    private static void TestFiveLanguagesAndThemes(string tempRoot)
+    {
+        string[] expectedCodes = ["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR"];
+        Assert(LanguageOption.Supported.Count == 5 && expectedCodes.All(c => LanguageOption.Supported.Any(x => x.Code == c)),
+            "All 5 required languages (zh-CN, zh-TW, en-US, ja-JP, ko-KR) registered");
+
+        string[] sampleKeys =
+        [
+            "Loc_NavToday", "Loc_NavHistory", "Loc_NavSettings", "Loc_ThemeLight", "Loc_ThemeDark",
+            "Loc_BtnDownloadPast", "Loc_SecAboutTitle", "Loc_BtnCheckUpdate", "Loc_TrayExit"
+        ];
+
+        foreach (var lang in expectedCodes)
+        {
+            LocalizationService.ApplyLanguage(lang);
+            bool allTranslated = sampleKeys.All(k => !string.IsNullOrWhiteSpace(LocalizationService.Get(k)) && LocalizationService.Get(k) != k);
+            Assert(allTranslated, $"Language pack '{lang}' resolves all UI keys cleanly");
+        }
+
+        var svc = new SettingsService(Path.Combine(tempRoot, "theme_lang_settings.json"));
+        var cfg = svc.Load();
+        cfg.Language = "ko-KR";
+        cfg.Theme = AppThemeMode.Dark;
+        svc.Save(cfg);
+
+        var reloaded = svc.Load();
+        Assert(reloaded.Language == "ko-KR" && reloaded.Theme == AppThemeMode.Dark,
+            "Selected language and Dark/Light theme persist in settings.json");
+    }
+
+    private static void TestGitHubUpdateChecker()
+    {
+        Assert(!UpdateCheckService.IsNewerVersion("0.2", "v0.1"), "v0.1 is not newer than 0.2");
+        Assert(!UpdateCheckService.IsNewerVersion("0.2", "v0.2"), "v0.2 is equal to 0.2");
+        Assert(!UpdateCheckService.IsNewerVersion("0.2", "v0.2.0"), "v0.2.0 is equal to 0.2");
+        Assert(UpdateCheckService.IsNewerVersion("0.2", "v0.2.1"), "v0.2.1 is newer than 0.2");
+        Assert(UpdateCheckService.IsNewerVersion("0.2", "v0.3"), "v0.3 is newer than 0.2");
+        Assert(UpdateCheckService.IsNewerVersion("0.2", "v1.0.0"), "v1.0.0 is newer than 0.2");
+
+        const string releaseJson = """
+        {
+          "tag_name": "v0.3",
+          "html_url": "https://github.com/biner6-coder/BingDailyWallpaper/releases/tag/v0.3",
+          "body": "Added multi-monitor support",
+          "assets": [
+            {
+              "name": "BingDailyWallpaper_v0.3-windows-x64.exe",
+              "browser_download_url": "https://github.com/biner6-coder/BingDailyWallpaper/releases/download/v0.3/BingDailyWallpaper_v0.3-windows-x64.exe"
+            }
+          ]
+        }
+        """;
+
+        var parsed = UpdateCheckService.ParseGitHubReleaseJson(releaseJson, "0.2");
+        Assert(parsed.HasUpdate && parsed.LatestTag == "v0.3" && parsed.ReleaseNotes.Contains("multi-monitor"),
+            "GitHub release JSON parsed accurately for v0.3 update");
+    }
+
+    private sealed class MockMultiDayBingHandler(byte[] jpegBytes) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri?.ToString() ?? string.Empty;
+            if (uri.Contains("HPImageArchive.aspx", StringComparison.OrdinalIgnoreCase))
+            {
+                const string json = """
+                {
+                  "images": [
+                    {"enddate":"20261201","urlbase":"/th?id=OHR.D0","title":"今日壁纸","copyright":"© Bing"},
+                    {"enddate":"20261130","urlbase":"/th?id=OHR.D1","title":"前1天壁纸","copyright":"© Bing"},
+                    {"enddate":"20261129","urlbase":"/th?id=OHR.D2","title":"前2天壁纸","copyright":"© Bing"},
+                    {"enddate":"20261128","urlbase":"/th?id=OHR.D3","title":"前3天壁纸","copyright":"© Bing"}
+                  ]
+                }
+                """;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(jpegBytes)
+            });
+        }
     }
 
     private sealed class MockBingHandler(byte[] jpegBytes) : HttpMessageHandler

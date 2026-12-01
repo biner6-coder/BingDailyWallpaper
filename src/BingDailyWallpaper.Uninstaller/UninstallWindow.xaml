@@ -7,7 +7,7 @@
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
         Background="#F8FAFC"
-        FontFamily="Microsoft YaHei UI, Segoe UI"
+        FontFamily="Microsoft YaHei UI, Microsoft JhengHei UI, Yu Gothic UI, Malgun Gothic, Segoe UI"
         Icon="pack://application:,,,/Assets/app.ico">
     <Grid Margin="26,22,26,20">
         <Grid.RowDefinitions>
@@ -23,11 +23,13 @@
                    Height="44"
                    RenderOptions.BitmapScalingMode="HighQuality" />
             <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="卸载 BingDailyWallpaper v0.1"
+                <TextBlock x:Name="UninstHeaderTitle"
+                           Text="卸载 BingDailyWallpaper v0.2"
                            FontSize="17"
                            FontWeight="Bold"
                            Foreground="#111827" />
-                <TextBlock Text="从您的计算机移除 BingDailyWallpaper 程序"
+                <TextBlock x:Name="UninstHeaderSub"
+                           Text="从您的计算机移除 BingDailyWallpaper 程序"
                            FontSize="12.5"
                            Foreground="#6B7280"
                            Margin="0,3,0,0" />

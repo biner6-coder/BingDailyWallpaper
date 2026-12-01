@@ -36,23 +36,81 @@ public sealed class BingApiService : IDisposable
 
     public async Task<WallpaperMetadata> FetchTodayMetadataAsync(string region, CancellationToken cancellationToken = default)
     {
-        var normalizedRegion = string.IsNullOrWhiteSpace(region) ? "zh-CN" : region.Trim();
-        var endpoints = BuildCandidateEndpoints(normalizedRegion);
+        var list = await FetchRecentMetadataListAsync(region, count: 1, includeToday: true, cancellationToken).ConfigureAwait(false);
+        if (list.Count > 0)
+            return list[0];
 
+        throw new InvalidOperationException($"无法从微软必应获取每日壁纸元数据 ({region})。");
+    }
+
+    /// <summary>
+    /// Fetches past N days of Bing wallpapers (up to ~14 days supported by Bing's official archive API via idx=0&amp;n=8 and idx=7&amp;n=8).
+    /// </summary>
+    public async Task<List<WallpaperMetadata>> FetchRecentMetadataListAsync(
+        string region,
+        int count,
+        bool includeToday = false,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedRegion = string.IsNullOrWhiteSpace(region) ? "zh-CN" : region.Trim();
+        int desiredTotal = Math.Clamp(count + (includeToday ? 0 : 1), 1, 16);
+
+        // Page 1: idx=0, n=8 (covers today + past 7 days)
+        int firstBatchN = Math.Min(8, desiredTotal);
+        var collected = await FetchArchiveBatchAsync(normalizedRegion, idx: 0, n: firstBatchN, cancellationToken).ConfigureAwait(false);
+
+        // Page 2: idx=7, n=8 (covers days 7..14 ago when user requests > 7 past days)
+        if (desiredTotal > 8)
+        {
+            try
+            {
+                var secondBatch = await FetchArchiveBatchAsync(normalizedRegion, idx: 7, n: 8, cancellationToken).ConfigureAwait(false);
+                foreach (var item in secondBatch)
+                {
+                    if (!collected.Any(x => string.Equals(x.Date, item.Date, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        collected.Add(item);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LoggerService.Warn($"获取第二页往期必应壁纸时部分跳过: {ex.Message}");
+            }
+        }
+
+        IEnumerable<WallpaperMetadata> filtered = collected;
+        if (!includeToday && collected.Count > 1)
+        {
+            // Skip index 0 (today) when user specifically asks for "previous days", unless only 1 item returned
+            filtered = collected.Skip(1);
+        }
+
+        return filtered.Take(Math.Max(1, count)).ToList();
+    }
+
+    private async Task<List<WallpaperMetadata>> FetchArchiveBatchAsync(
+        string region,
+        int idx,
+        int n,
+        CancellationToken cancellationToken)
+    {
+        var endpoints = BuildCandidateEndpoints(region, idx, n);
         Exception? lastException = null;
+
         foreach (var (host, apiUrl) in endpoints)
         {
             try
             {
-                LoggerService.Info($"正在请求必应壁纸接口 ({normalizedRegion}): {apiUrl}");
+                LoggerService.Info($"正在请求必应壁纸接口 ({region}, idx={idx}, n={n}): {apiUrl}");
                 using var response = await _httpClient.GetAsync(apiUrl, cancellationToken).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
 
                 var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var metadata = ParseArchiveJson(json, host, normalizedRegion);
-                if (metadata is not null)
+                var list = ParseArchiveJsonList(json, host, region);
+                if (list.Count > 0)
                 {
-                    return metadata;
+                    return list;
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -62,82 +120,94 @@ public sealed class BingApiService : IDisposable
             }
         }
 
-        throw new InvalidOperationException($"无法从微软必应获取每日壁纸元数据 ({normalizedRegion})。", lastException);
+        throw new InvalidOperationException($"无法从微软必应获取壁纸列表 ({region})。", lastException);
     }
 
     public static WallpaperMetadata? ParseArchiveJson(string json, string baseHost, string region)
     {
+        var list = ParseArchiveJsonList(json, baseHost, region);
+        return list.Count > 0 ? list[0] : null;
+    }
+
+    public static List<WallpaperMetadata> ParseArchiveJsonList(string json, string baseHost, string region)
+    {
+        var results = new List<WallpaperMetadata>();
         using var doc = JsonDocument.Parse(json);
         if (!doc.RootElement.TryGetProperty("images", out var images) ||
             images.ValueKind != JsonValueKind.Array ||
             images.GetArrayLength() == 0)
         {
-            return null;
-        }
-
-        var img = images[0];
-        var urlBase = img.TryGetProperty("urlbase", out var ub) ? ub.GetString() ?? string.Empty : string.Empty;
-        var rawUrl = img.TryGetProperty("url", out var u) ? u.GetString() ?? string.Empty : string.Empty;
-        if (string.IsNullOrWhiteSpace(urlBase) && string.IsNullOrWhiteSpace(rawUrl))
-        {
-            return null;
-        }
-
-        var endDateRaw = img.TryGetProperty("enddate", out var ed) ? ed.GetString() ?? string.Empty : string.Empty;
-        var formattedDate = ParseBingDate(endDateRaw);
-
-        var title = img.TryGetProperty("title", out var t) ? t.GetString() ?? string.Empty : string.Empty;
-        var copyright = img.TryGetProperty("copyright", out var c) ? c.GetString() ?? string.Empty : string.Empty;
-        var copyrightLink = img.TryGetProperty("copyrightlink", out var cl) ? cl.GetString() ?? string.Empty : string.Empty;
-
-        if (string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(copyright))
-        {
-            var parenIdx = copyright.IndexOf('(');
-            var fullParenIdx = copyright.IndexOf('（');
-            var cutIdx = parenIdx >= 0 ? parenIdx : fullParenIdx;
-            title = (cutIdx > 0 ? copyright[..cutIdx] : copyright).Trim();
+            return results;
         }
 
         var cleanHost = baseHost.TrimEnd('/');
-        if (!string.IsNullOrWhiteSpace(copyrightLink) && copyrightLink.StartsWith('/'))
+
+        foreach (var img in images.EnumerateArray())
         {
-            copyrightLink = cleanHost + copyrightLink;
+            var urlBase = img.TryGetProperty("urlbase", out var ub) ? ub.GetString() ?? string.Empty : string.Empty;
+            var rawUrl = img.TryGetProperty("url", out var u) ? u.GetString() ?? string.Empty : string.Empty;
+            if (string.IsNullOrWhiteSpace(urlBase) && string.IsNullOrWhiteSpace(rawUrl))
+                continue;
+
+            var endDateRaw = img.TryGetProperty("enddate", out var ed) ? ed.GetString() ?? string.Empty : string.Empty;
+            var formattedDate = ParseBingDate(endDateRaw);
+
+            var title = img.TryGetProperty("title", out var t) ? t.GetString() ?? string.Empty : string.Empty;
+            var copyright = img.TryGetProperty("copyright", out var c) ? c.GetString() ?? string.Empty : string.Empty;
+            var copyrightLink = img.TryGetProperty("copyrightlink", out var cl) ? cl.GetString() ?? string.Empty : string.Empty;
+
+            if (string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(copyright))
+            {
+                var parenIdx = copyright.IndexOf('(');
+                var fullParenIdx = copyright.IndexOf('（');
+                var cutIdx = parenIdx >= 0 ? parenIdx : fullParenIdx;
+                title = (cutIdx > 0 ? copyright[..cutIdx] : copyright).Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(copyrightLink) && copyrightLink.StartsWith('/'))
+            {
+                copyrightLink = cleanHost + copyrightLink;
+            }
+
+            string url1080P;
+            string url4K;
+
+            if (!string.IsNullOrWhiteSpace(urlBase))
+            {
+                var prefix = urlBase.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                    ? urlBase
+                    : cleanHost + (urlBase.StartsWith('/') ? urlBase : "/" + urlBase);
+                url1080P = $"{prefix}_1920x1080.jpg";
+                url4K = $"{prefix}_UHD.jpg";
+            }
+            else
+            {
+                var fullRaw = rawUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                    ? rawUrl
+                    : cleanHost + (rawUrl.StartsWith('/') ? rawUrl : "/" + rawUrl);
+                url1080P = fullRaw;
+                url4K = fullRaw;
+            }
+
+            if (results.Any(x => string.Equals(x.Date, formattedDate, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            results.Add(new WallpaperMetadata
+            {
+                Id = $"{formattedDate}_{region}",
+                Date = formattedDate,
+                Title = title.Trim(),
+                Copyright = copyright.Trim(),
+                CopyrightLink = copyrightLink.Trim(),
+                Region = region,
+                UrlBase = urlBase,
+                Url1080P = url1080P,
+                Url4K = url4K,
+                FetchedAt = DateTime.Now
+            });
         }
 
-        string url1080P;
-        string url4K;
-
-        if (!string.IsNullOrWhiteSpace(urlBase))
-        {
-            var prefix = urlBase.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                ? urlBase
-                : cleanHost + (urlBase.StartsWith('/') ? urlBase : "/" + urlBase);
-            url1080P = $"{prefix}_1920x1080.jpg";
-            url4K = $"{prefix}_UHD.jpg";
-        }
-        else
-        {
-            var fullRaw = rawUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                ? rawUrl
-                : cleanHost + (rawUrl.StartsWith('/') ? rawUrl : "/" + rawUrl);
-            url1080P = fullRaw;
-            url4K = fullRaw;
-        }
-
-        var id = $"{formattedDate}_{region}";
-        return new WallpaperMetadata
-        {
-            Id = id,
-            Date = formattedDate,
-            Title = title.Trim(),
-            Copyright = copyright.Trim(),
-            CopyrightLink = copyrightLink.Trim(),
-            Region = region,
-            UrlBase = urlBase,
-            Url1080P = url1080P,
-            Url4K = url4K,
-            FetchedAt = DateTime.Now
-        };
+        return results;
     }
 
     public async Task<WallpaperMetadata> DownloadWallpapersAsync(
@@ -321,23 +391,23 @@ public sealed class BingApiService : IDisposable
         return DateTime.Today.ToString("yyyy-MM-dd");
     }
 
-    private static List<(string Host, string ApiUrl)> BuildCandidateEndpoints(string region)
+    private static List<(string Host, string ApiUrl)> BuildCandidateEndpoints(string region, int idx = 0, int n = 1)
     {
         var encodedMkt = Uri.EscapeDataString(region);
         if (region.Equals("zh-CN", StringComparison.OrdinalIgnoreCase))
         {
             return
             [
-                ("https://cn.bing.com", $"https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160"),
-                ("https://www.bing.com", $"https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160")
+                ("https://cn.bing.com", $"https://cn.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160"),
+                ("https://www.bing.com", $"https://www.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160")
             ];
         }
 
         return
         [
-            ("https://global.bing.com", $"https://global.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&setmkt={encodedMkt}&mkt={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160"),
-            ("https://www.bing.com", $"https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt={encodedMkt}&ensearch=1&uhd=1&uhdwidth=3840&uhdheight=2160"),
-            ("https://cn.bing.com", $"https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160")
+            ("https://global.bing.com", $"https://global.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&setmkt={encodedMkt}&mkt={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160"),
+            ("https://www.bing.com", $"https://www.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&ensearch=1&uhd=1&uhdwidth=3840&uhdheight=2160"),
+            ("https://cn.bing.com", $"https://cn.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160")
         ];
     }
 

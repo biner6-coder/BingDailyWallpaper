@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json.Serialization;
 
@@ -9,6 +10,13 @@ public enum DownloadResolutionMode
     Both = 0,
     Only1080P = 1,
     Only4K = 2
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum AppThemeMode
+{
+    Light = 0,
+    Dark = 1
 }
 
 public sealed class AppSettings
@@ -35,6 +43,10 @@ public sealed class AppSettings
 
     public bool SyncLockScreen { get; set; } = false;
 
+    public string Language { get; set; } = DetectDefaultLanguageCode();
+
+    public AppThemeMode Theme { get; set; } = AppThemeMode.Light;
+
     public string LastAutoUpdateDate { get; set; } = string.Empty;
 
     public bool LastAutoUpdateAfterSchedule { get; set; } = false;
@@ -48,6 +60,33 @@ public sealed class AppSettings
 
     [JsonIgnore]
     public string FormattedScheduleTime => $"{Math.Clamp(UpdateHour, 0, 23):D2}:{Math.Clamp(UpdateMinute, 0, 59):D2}";
+
+    public static string DetectDefaultLanguageCode()
+    {
+        try
+        {
+            var name = CultureInfo.CurrentUICulture.Name;
+            if (name.StartsWith("zh-TW", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("zh-HK", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("zh-MO", StringComparison.OrdinalIgnoreCase) ||
+                name.Contains("Hant", StringComparison.OrdinalIgnoreCase))
+            {
+                return "zh-TW";
+            }
+            if (name.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+                return "zh-CN";
+            if (name.StartsWith("ja", StringComparison.OrdinalIgnoreCase))
+                return "ja-JP";
+            if (name.StartsWith("ko", StringComparison.OrdinalIgnoreCase))
+                return "ko-KR";
+            if (name.StartsWith("en", StringComparison.OrdinalIgnoreCase))
+                return "en-US";
+        }
+        catch
+        {
+        }
+        return "zh-CN";
+    }
 
     public static string GetDefaultRootPicturesFolder()
     {
@@ -77,6 +116,16 @@ public sealed class AppSettings
         if (string.IsNullOrWhiteSpace(Region))
             Region = "zh-CN";
 
+        string[] validLangs = ["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR"];
+        if (string.IsNullOrWhiteSpace(Language) || !validLangs.Contains(Language, StringComparer.OrdinalIgnoreCase))
+        {
+            Language = DetectDefaultLanguageCode();
+        }
+        else
+        {
+            Language = validLangs.First(l => l.Equals(Language, StringComparison.OrdinalIgnoreCase));
+        }
+
         if (RetentionDays < 1)
             RetentionDays = 1;
         else if (RetentionDays > 3650)
@@ -98,6 +147,8 @@ public sealed class AppSettings
             AutoStartWithWindows = AutoStartWithWindows,
             MinimizeToTrayOnClose = MinimizeToTrayOnClose,
             SyncLockScreen = SyncLockScreen,
+            Language = Language,
+            Theme = Theme,
             LastAutoUpdateDate = LastAutoUpdateDate,
             LastAutoUpdateAfterSchedule = LastAutoUpdateAfterSchedule,
             LastAutoUpdateRegion = LastAutoUpdateRegion,

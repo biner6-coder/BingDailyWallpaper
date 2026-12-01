@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using BingDailyWallpaper.Services;
 
 namespace BingDailyWallpaper.Models;
 
@@ -21,7 +22,9 @@ public sealed class HistoryCardViewModel : INotifyPropertyChanged
 
     public string ResolutionBadge => Metadata.ResolutionBadge;
 
-    public string Copyright => string.IsNullOrWhiteSpace(Metadata.Copyright) ? "本地已保存高清壁纸" : Metadata.Copyright;
+    public string Copyright => string.IsNullOrWhiteSpace(Metadata.Copyright)
+        ? LocalizationService.Get("Loc_LocalSavedCaption")
+        : Metadata.Copyright;
 
     public bool IsCurrentWallpaper
     {

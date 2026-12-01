@@ -2,16 +2,17 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
-    <AssemblyName>BingDailyWallpaper_v0.1</AssemblyName>
+    <AssemblyName>BingDailyWallpaper_v0.2-windows-x64</AssemblyName>
     <RootNamespace>BingDailyWallpaper.Setup</RootNamespace>
-    <Version>0.1.0</Version>
-    <FileVersion>0.1.0.0</FileVersion>
+    <Version>0.2.0</Version>
+    <FileVersion>0.2.0.0</FileVersion>
     <Product>BingDailyWallpaper Setup</Product>
-    <Description>BingDailyWallpaper v0.1 Installer</Description>
+    <Description>BingDailyWallpaper v0.2 Installer (windows-x64)</Description>
     <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>

@@ -19,6 +19,13 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<HistoryCardViewModel> _historyItems = [];
 
     private WallpaperMetadata? _currentDisplayedMetadata;
+    private bool _suppressAppearanceEvents;
+    private bool _isCoordinatorBusy;
+
+    private sealed record PastDaysChoice(int Days, string Label)
+    {
+        public override string ToString() => Label;
+    }
 
     public MainWindow(
         WallpaperCoordinatorService coordinator,
@@ -33,18 +40,24 @@ public partial class MainWindow : Window
 
         HistoryItemsControl.ItemsSource = _historyItems;
 
+        CurrentVersionValueText.Text = $"{AppInfo.AppName} v{AppInfo.Version} ({AppInfo.Architecture})";
+        GitHubRepoValueText.Text = AppInfo.GitHubRepoUrl;
+
         PopulateComboBoxes();
         LoadSettingsIntoForm(_coordinator.CurrentSettings);
-        UpdateSidebarSummary();
+        UpdateLocalizedDynamicStrings();
 
         _coordinator.WallpaperUpdated += OnWallpaperUpdated;
         _coordinator.StatusChanged += OnCoordinatorStatusChanged;
+        LocalizationService.LanguageChanged += _ => Dispatcher.BeginInvoke(OnLanguageSwitched);
 
         RefreshHistoryAndInitialPreview();
     }
 
     private void PopulateComboBoxes()
     {
+        LanguageComboBox.ItemsSource = LanguageOption.Supported;
+
         for (int h = 0; h < 24; h++)
         {
             HourComboBox.Items.Add($"{h:D2}");
@@ -56,10 +69,40 @@ public partial class MainWindow : Window
         }
 
         RegionComboBox.ItemsSource = RegionOption.SupportedRegions;
+        RebuildPastDaysComboBox();
+    }
+
+    private void RebuildPastDaysComboBox()
+    {
+        int prevDays = (PastDaysComboBox.SelectedItem as PastDaysChoice)?.Days ?? 7;
+        var choices = new List<PastDaysChoice>
+        {
+            new(3, LocalizationService.Get("Loc_PastDays3")),
+            new(7, LocalizationService.Get("Loc_PastDays7")),
+            new(14, LocalizationService.Get("Loc_PastDays14"))
+        };
+        PastDaysComboBox.ItemsSource = choices;
+        PastDaysComboBox.DisplayMemberPath = nameof(PastDaysChoice.Label);
+        PastDaysComboBox.SelectedItem = choices.FirstOrDefault(c => c.Days == prevDays) ?? choices[1];
     }
 
     private void LoadSettingsIntoForm(AppSettings s)
     {
+        _suppressAppearanceEvents = true;
+        try
+        {
+            var langOpt = LanguageOption.Supported.FirstOrDefault(l =>
+                l.Code.Equals(s.Language, StringComparison.OrdinalIgnoreCase)) ?? LanguageOption.Supported[0];
+            LanguageComboBox.SelectedItem = langOpt;
+
+            ThemeLightRadio.IsChecked = s.Theme == AppThemeMode.Light;
+            ThemeDarkRadio.IsChecked = s.Theme == AppThemeMode.Dark;
+        }
+        finally
+        {
+            _suppressAppearanceEvents = false;
+        }
+
         ModeBothRadio.IsChecked = s.DownloadMode == DownloadResolutionMode.Both;
         Mode1080Radio.IsChecked = s.DownloadMode == DownloadResolutionMode.Only1080P;
         Mode4KRadio.IsChecked = s.DownloadMode == DownloadResolutionMode.Only4K;
@@ -82,10 +125,40 @@ public partial class MainWindow : Window
         SyncLockScreenCheckBox.IsChecked = s.SyncLockScreen;
     }
 
-    private void UpdateSidebarSummary()
+    private void OnLanguageSwitched()
+    {
+        RebuildPastDaysComboBox();
+        UpdateLocalizedDynamicStrings();
+        RefreshHistoryAndInitialPreview();
+    }
+
+    private void UpdateLocalizedDynamicStrings()
     {
         var s = _coordinator.CurrentSettings;
-        SidebarScheduleText.Text = $"每日定时：{s.FormattedScheduleTime} ({s.Region})";
+        SidebarScheduleText.Text = LocalizationService.Format("Loc_SidebarScheduleFmt", s.FormattedScheduleTime, s.Region);
+        HistorySummaryText.Text = LocalizationService.Format("Loc_HistorySummaryFmt", _historyItems.Count);
+        UpdateNowButton.Content = LocalizationService.Get(_isCoordinatorBusy ? "Loc_BtnUpdating" : "Loc_BtnUpdateNow");
+    }
+
+    private void OnLanguageSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressAppearanceEvents || LanguageComboBox.SelectedItem is not LanguageOption selected)
+            return;
+
+        LocalizationService.ApplyLanguage(selected.Code);
+        var theme = ThemeDarkRadio.IsChecked == true ? AppThemeMode.Dark : AppThemeMode.Light;
+        _coordinator.SaveAppearancePreference(selected.Code, theme);
+    }
+
+    private void OnThemeRadioChecked(object sender, RoutedEventArgs e)
+    {
+        if (_suppressAppearanceEvents)
+            return;
+
+        var theme = ThemeDarkRadio.IsChecked == true ? AppThemeMode.Dark : AppThemeMode.Light;
+        ThemeService.ApplyTheme(theme, this);
+        var lang = (LanguageComboBox.SelectedItem as LanguageOption)?.Code ?? _coordinator.CurrentSettings.Language;
+        _coordinator.SaveAppearancePreference(lang, theme);
     }
 
     private void RefreshHistoryAndInitialPreview()
@@ -104,7 +177,7 @@ public partial class MainWindow : Window
             vm.LoadThumbnailAsync();
         }
 
-        HistorySummaryText.Text = $"共找到 {_historyItems.Count} 张本地已下载壁纸（支持一键设为桌面或锁屏壁纸）";
+        HistorySummaryText.Text = LocalizationService.Format("Loc_HistorySummaryFmt", _historyItems.Count);
         HistoryEmptyBorder.Visibility = _historyItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         HistoryScrollViewer.Visibility = _historyItems.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
@@ -135,7 +208,7 @@ public partial class MainWindow : Window
 
         TodayTitleText.Text = meta.DisplayTitle;
         TodayCopyrightText.Text = string.IsNullOrWhiteSpace(meta.Copyright)
-            ? $"保存路径：{previewPath}"
+            ? $"{previewPath}"
             : meta.Copyright;
 
         OpenCopyrightLinkButton.Visibility = !string.IsNullOrWhiteSpace(meta.CopyrightLink)
@@ -156,10 +229,11 @@ public partial class MainWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
+            _isCoordinatorBusy = isBusy;
             SidebarStatusText.Text = status;
             TodaySubHeaderText.Text = status;
             UpdateNowButton.IsEnabled = !isBusy;
-            UpdateNowButton.Content = isBusy ? "正在获取并下载..." : "立即获取并更换今日壁纸";
+            UpdateNowButton.Content = LocalizationService.Get(isBusy ? "Loc_BtnUpdating" : "Loc_BtnUpdateNow");
         });
     }
 
@@ -188,10 +262,101 @@ public partial class MainWindow : Window
         {
             System.Windows.MessageBox.Show(
                 this,
-                $"获取或更换必应壁纸失败：\n{ex.Message}\n\n请检查网络连接后重试。",
-                "BingDailyWallpaper",
+                ex.Message,
+                AppInfo.AppName,
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
+        }
+    }
+
+    private async void OnDownloadPastWallpapersClick(object sender, RoutedEventArgs e)
+    {
+        int days = (PastDaysComboBox.SelectedItem as PastDaysChoice)?.Days ?? 7;
+
+        var tempFormSettings = BuildSettingsFromCurrentForm(showErrorMessages: true);
+        if (tempFormSettings is null)
+            return;
+
+        DownloadPastButton.IsEnabled = false;
+        PastDaysComboBox.IsEnabled = false;
+
+        var progress = new Progress<(int Current, int Total)>(p =>
+        {
+            DownloadPastButton.Content = LocalizationService.Format("Loc_DownloadingPastFmt", p.Current, p.Total);
+        });
+
+        try
+        {
+            int count = await _coordinator.DownloadPastWallpapersAsync(days, tempFormSettings, progress);
+            RefreshHistoryAndInitialPreview();
+            System.Windows.MessageBox.Show(
+                this,
+                LocalizationService.Format("Loc_DownloadPastDoneFmt", count),
+                AppInfo.AppName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                ex.Message,
+                AppInfo.AppName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+        finally
+        {
+            DownloadPastButton.Content = LocalizationService.Get("Loc_BtnDownloadPast");
+            DownloadPastButton.IsEnabled = true;
+            PastDaysComboBox.IsEnabled = true;
+        }
+    }
+
+    private void OnGitHubLinkClick(object sender, MouseButtonEventArgs e)
+        => OpenUrlSafe(AppInfo.GitHubRepoUrl);
+
+    private void OnOpenGitHubButtonClick(object sender, RoutedEventArgs e)
+        => OpenUrlSafe(AppInfo.GitHubRepoUrl);
+
+    private async void OnCheckUpdateClick(object sender, RoutedEventArgs e)
+    {
+        CheckUpdateButton.IsEnabled = false;
+        CheckUpdateButton.Content = LocalizationService.Get("Loc_CheckingUpdate");
+        UpdateCheckStatusText.Text = LocalizationService.Get("Loc_CheckingUpdate");
+
+        try
+        {
+            var result = await UpdateCheckService.CheckLatestReleaseAsync();
+            if (result.HasUpdate)
+            {
+                UpdateCheckStatusText.Text = $"★ {result.LatestTag}";
+                var prompt = LocalizationService.Format("Loc_UpdateFoundFmt", result.LatestTag, result.ReleaseNotes);
+                var answer = System.Windows.MessageBox.Show(
+                    this,
+                    prompt,
+                    AppInfo.AppName,
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Information);
+
+                if (answer == MessageBoxResult.Yes)
+                {
+                    OpenUrlSafe(result.DownloadOrReleaseUrl);
+                }
+            }
+            else
+            {
+                UpdateCheckStatusText.Text = LocalizationService.Format("Loc_UpdateUpToDateFmt", AppInfo.Version);
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateCheckStatusText.Text = LocalizationService.Format("Loc_UpdateErrorFmt", ex.Message);
+        }
+        finally
+        {
+            CheckUpdateButton.Content = LocalizationService.Get("Loc_BtnCheckUpdate");
+            CheckUpdateButton.IsEnabled = true;
         }
     }
 
@@ -199,21 +364,18 @@ public partial class MainWindow : Window
     {
         var path = _currentDisplayedMetadata?.PreferredLocalPath ?? _coordinator.CurrentSettings.CurrentWallpaperPath;
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            System.Windows.MessageBox.Show(this, "当前没有可用的本地壁纸图片，请先点击“立即获取并更换今日壁纸”。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
-        }
 
         ApplyLockScreenNowButton.IsEnabled = false;
-        ApplyLockScreenNowButton.Content = "正在设置锁屏...";
+        ApplyLockScreenNowButton.Content = LocalizationService.Get("Loc_BtnSettingLockScreen");
         try
         {
             var ok = await WallpaperNativeService.SetLockScreenWallpaperAsync(path);
-            SidebarStatusText.Text = ok ? "已成功设置为 Windows 锁屏壁纸" : "锁屏壁纸设置未生效（可能受系统组策略限制）";
+            SidebarStatusText.Text = LocalizationService.Get(ok ? "Loc_StatusLockOk" : "Loc_StatusLockFail");
         }
         finally
         {
-            ApplyLockScreenNowButton.Content = "设为 Windows 锁屏壁纸";
+            ApplyLockScreenNowButton.Content = LocalizationService.Get("Loc_BtnSetLockScreen");
             ApplyLockScreenNowButton.IsEnabled = true;
         }
     }
@@ -221,19 +383,9 @@ public partial class MainWindow : Window
     private void OnOpenCopyrightLinkClick(object sender, RoutedEventArgs e)
     {
         var link = _currentDisplayedMetadata?.CopyrightLink;
-        if (string.IsNullOrWhiteSpace(link))
-            return;
-
-        try
+        if (!string.IsNullOrWhiteSpace(link))
         {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = link,
-                UseShellExecute = true
-            });
-        }
-        catch
-        {
+            OpenUrlSafe(link);
         }
     }
 
@@ -251,7 +403,7 @@ public partial class MainWindow : Window
 
     private void OnBrowse1080FolderClick(object sender, RoutedEventArgs e)
     {
-        var picked = PickFolder("选择 1080P 壁纸保存目录", Folder1080TextBox.Text);
+        var picked = PickFolder(LocalizationService.Get("Loc_LabelFolder1080"), Folder1080TextBox.Text);
         if (!string.IsNullOrWhiteSpace(picked))
         {
             Folder1080TextBox.Text = picked;
@@ -260,7 +412,7 @@ public partial class MainWindow : Window
 
     private void OnBrowse4KFolderClick(object sender, RoutedEventArgs e)
     {
-        var picked = PickFolder("选择 4K 壁纸保存目录", Folder4KTextBox.Text);
+        var picked = PickFolder(LocalizationService.Get("Loc_LabelFolder4K"), Folder4KTextBox.Text);
         if (!string.IsNullOrWhiteSpace(picked))
         {
             Folder4KTextBox.Text = picked;
@@ -298,7 +450,7 @@ public partial class MainWindow : Window
     {
         if (!int.TryParse(RetentionDaysTextBox.Text.Trim(), out int days) || days < 1 || days > 3650)
         {
-            System.Windows.MessageBox.Show(this, "请输入有效的保留天数（1 ~ 3650 之间的整数）。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show(this, LocalizationService.Get("Loc_ValidationDays"), AppInfo.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -313,22 +465,23 @@ public partial class MainWindow : Window
         System.Windows.MessageBox.Show(
             this,
             res.DeletedFilesCount > 0
-                ? $"清理完成：已删除 {res.DeletedFilesCount} 张超过 {days} 天的旧壁纸（释放 {mb:F2} MB 空间）。"
-                : $"当前没有超过 {days} 天的过期壁纸需要清理。",
-            "自动清理",
+                ? LocalizationService.Format("Loc_CleanupDoneFmt", res.DeletedFilesCount, days, mb)
+                : LocalizationService.Format("Loc_CleanupNoneFmt", days),
+            AppInfo.AppName,
             MessageBoxButton.OK,
             MessageBoxImage.Information);
     }
 
-    private void OnSaveSettingsClick(object sender, RoutedEventArgs e)
+    private AppSettings? BuildSettingsFromCurrentForm(bool showErrorMessages)
     {
         var folder1080 = Folder1080TextBox.Text.Trim();
         var folder4K = Folder4KTextBox.Text.Trim();
 
         if (string.IsNullOrWhiteSpace(folder1080) || string.IsNullOrWhiteSpace(folder4K))
         {
-            System.Windows.MessageBox.Show(this, "1080P 和 4K 保存路径不能为空。", "设置校验", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            if (showErrorMessages)
+                System.Windows.MessageBox.Show(this, LocalizationService.Get("Loc_ValidationEmptyFolder"), AppInfo.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return null;
         }
 
         int retentionDays = _coordinator.CurrentSettings.RetentionDays;
@@ -336,8 +489,9 @@ public partial class MainWindow : Window
         {
             if (!int.TryParse(RetentionDaysTextBox.Text.Trim(), out retentionDays) || retentionDays < 1 || retentionDays > 3650)
             {
-                System.Windows.MessageBox.Show(this, "自动清理保留天数请输入 1 ~ 3650 之间的整数。", "设置校验", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
+                if (showErrorMessages)
+                    System.Windows.MessageBox.Show(this, LocalizationService.Get("Loc_ValidationDays"), AppInfo.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return null;
             }
         }
         else if (int.TryParse(RetentionDaysTextBox.Text.Trim(), out int parsedInactive) && parsedInactive >= 1)
@@ -352,11 +506,14 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show(this, $"无法创建指定的壁纸保存文件夹：\n{ex.Message}", "路径错误", MessageBoxButton.OK, MessageBoxImage.Error);
-            return;
+            if (showErrorMessages)
+                System.Windows.MessageBox.Show(this, ex.Message, AppInfo.AppName, MessageBoxButton.OK, MessageBoxImage.Error);
+            return null;
         }
 
         var updated = _coordinator.CurrentSettings.Clone();
+        updated.Language = (LanguageComboBox.SelectedItem as LanguageOption)?.Code ?? updated.Language;
+        updated.Theme = ThemeDarkRadio.IsChecked == true ? AppThemeMode.Dark : AppThemeMode.Light;
         updated.DownloadMode = Mode1080Radio.IsChecked == true
             ? DownloadResolutionMode.Only1080P
             : (Mode4KRadio.IsChecked == true ? DownloadResolutionMode.Only4K : DownloadResolutionMode.Both);
@@ -371,14 +528,24 @@ public partial class MainWindow : Window
         updated.AutoStartWithWindows = AutoStartCheckBox.IsChecked == true;
         updated.MinimizeToTrayOnClose = MinimizeToTrayCheckBox.IsChecked == true;
         updated.SyncLockScreen = SyncLockScreenCheckBox.IsChecked == true;
+        return updated;
+    }
+
+    private void OnSaveSettingsClick(object sender, RoutedEventArgs e)
+    {
+        var updated = BuildSettingsFromCurrentForm(showErrorMessages: true);
+        if (updated is null)
+            return;
+
+        ThemeService.ApplyTheme(updated.Theme, this);
+        LocalizationService.ApplyLanguage(updated.Language);
 
         _coordinator.UpdateSettings(updated);
         LoadSettingsIntoForm(_coordinator.CurrentSettings);
-        UpdateSidebarSummary();
+        UpdateLocalizedDynamicStrings();
         RefreshHistoryAndInitialPreview();
 
-        SettingsSavedHintText.Text = $"✓ 设置已于 {DateTime.Now:HH:mm:ss} 保存并生效";
-        SettingsSavedHintText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(5, 150, 105));
+        SettingsSavedHintText.Text = LocalizationService.Format("Loc_SaveHintSavedFmt", DateTime.Now.ToString("HH:mm:ss"));
     }
 
     private void OnRefreshHistoryClick(object sender, RoutedEventArgs e)
@@ -396,7 +563,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show(this, ex.Message, "切换壁纸失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show(this, ex.Message, AppInfo.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -407,13 +574,10 @@ public partial class MainWindow : Window
 
         var path = vm.Metadata.PreferredLocalPath;
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            System.Windows.MessageBox.Show(this, "未找到该壁纸图片文件。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
-        }
 
         var ok = await WallpaperNativeService.SetLockScreenWallpaperAsync(path);
-        SidebarStatusText.Text = ok ? $"已将《{vm.Title}》设为锁屏壁纸" : "锁屏壁纸设置未生效";
+        SidebarStatusText.Text = LocalizationService.Get(ok ? "Loc_StatusLockOk" : "Loc_StatusLockFail");
     }
 
     private void OnHistoryOpenFileLocationClick(object sender, RoutedEventArgs e)
@@ -451,6 +615,21 @@ public partial class MainWindow : Window
             {
                 FileName = "explorer.exe",
                 Arguments = $"\"{path}\"",
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+        }
+    }
+
+    private static void OpenUrlSafe(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = url,
                 UseShellExecute = true
             });
         }

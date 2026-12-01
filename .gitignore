@@ -6,5 +6,5 @@ obj/
 .build_staging/
 src/BingDailyWallpaper.Setup/Payload/
 dist/
-BingDailyWallpaper_v0.1.exe
+BingDailyWallpaper_*.exe
 开发要求.txt

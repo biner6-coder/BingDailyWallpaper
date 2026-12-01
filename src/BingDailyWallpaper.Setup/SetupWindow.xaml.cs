@@ -11,10 +11,19 @@ public partial class SetupWindow : Window
     private bool _installCompleted;
     private bool _isInstalling;
     private string _installedDirectory = string.Empty;
+    private string _currentLangCode;
+    private Dictionary<string, string> _loc;
 
     public SetupWindow(SetupOptions? elevatedInitialOptions = null)
     {
         InitializeComponent();
+
+        _currentLangCode = elevatedInitialOptions?.Language ?? SetupLocalization.DetectDefaultLanguage();
+        _loc = SetupLocalization.GetTable(_currentLangCode);
+
+        SetupLangComboBox.ItemsSource = SetupLangItem.All;
+        SetupLangComboBox.SelectedItem = SetupLangItem.All.FirstOrDefault(x =>
+            x.Code.Equals(_currentLangCode, StringComparison.OrdinalIgnoreCase)) ?? SetupLangItem.All[0];
 
         var defaultDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
@@ -26,15 +35,58 @@ public partial class SetupWindow : Window
             DesktopShortcutCheckBox.IsChecked = elevatedInitialOptions.CreateDesktopShortcut;
             StartMenuShortcutCheckBox.IsChecked = elevatedInitialOptions.CreateStartMenuShortcut;
             AutoStartCheckBox.IsChecked = elevatedInitialOptions.EnableAutoStart;
-            UpdateDiskSpaceHint(elevatedInitialOptions.InstallDirectory);
+            ApplyLanguageStrings();
 
             Loaded += async (_, _) => await RunInstallationAsync(elevatedInitialOptions);
         }
         else
         {
             InstallDirTextBox.Text = defaultDir;
-            UpdateDiskSpaceHint(defaultDir);
+            ApplyLanguageStrings();
         }
+    }
+
+    private void OnSetupLangSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SetupLangComboBox.SelectedItem is not SetupLangItem item)
+            return;
+
+        _currentLangCode = item.Code;
+        _loc = SetupLocalization.GetTable(_currentLangCode);
+        ApplyLanguageStrings();
+    }
+
+    private void ApplyLanguageStrings()
+    {
+        if (_loc is null || HeaderTitleText is null)
+            return;
+
+        Title = _loc["WindowTitle"];
+        HeaderTitleText.Text = _loc["HeaderTitle"];
+        HeaderSubtitleText.Text = _loc["HeaderSubtitle"];
+        InstallDirLabelText.Text = _loc["InstallDirLabel"];
+        BrowseDirButton.Content = _loc["BrowseBtn"];
+        OptionsLabelText.Text = _loc["OptionsLabel"];
+        DesktopShortcutCheckBox.Content = _loc["ChkDesktop"];
+        StartMenuShortcutCheckBox.Content = _loc["ChkStartMenu"];
+        AutoStartCheckBox.Content = _loc["ChkAutoStart"];
+        CancelButton.Content = _loc["BtnCancel"];
+        LaunchAfterFinishCheckBox.Content = _loc["ChkLaunchNow"];
+
+        if (_installCompleted)
+        {
+            ProgressHeadlineText.Text = _loc["InstalledTitle"];
+            ProgressDetailText.Text = string.Format(_loc["InstalledSubFmt"], _installedDirectory);
+            PrimaryActionButton.Content = _loc["BtnFinish"];
+        }
+        else
+        {
+            if (_isInstalling)
+                ProgressHeadlineText.Text = _loc["InstallingTitle"];
+            PrimaryActionButton.Content = _loc["BtnInstall"];
+        }
+
+        UpdateDiskSpaceHint(InstallDirTextBox.Text);
     }
 
     private void OnInstallDirTextChanged(object sender, TextChangedEventArgs e)
@@ -44,7 +96,7 @@ public partial class SetupWindow : Window
 
     private void UpdateDiskSpaceHint(string path)
     {
-        if (DiskSpaceText is null)
+        if (DiskSpaceText is null || _loc is null)
             return;
 
         try
@@ -56,7 +108,7 @@ public partial class SetupWindow : Window
                 if (drive.IsReady)
                 {
                     double freeGb = drive.AvailableFreeSpace / (1024.0 * 1024.0 * 1024.0);
-                    DiskSpaceText.Text = $"目标磁盘 ({drive.Name.TrimEnd('\\')}) 可用空间：{freeGb:F1} GB  |  安装后可在“控制面板 -> 卸载程序”中随时卸载";
+                    DiskSpaceText.Text = string.Format(_loc["DiskSpaceFmt"], drive.Name.TrimEnd('\\'), freeGb);
                     return;
                 }
             }
@@ -65,14 +117,14 @@ public partial class SetupWindow : Window
         {
         }
 
-        DiskSpaceText.Text = "安装后可在 Windows 控制面板“卸载程序”中随时卸载";
+        DiskSpaceText.Text = _loc["DiskSpaceFallback"];
     }
 
     private void OnBrowseInstallDirClick(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFolderDialog
         {
-            Title = "选择 BingDailyWallpaper 安装目录",
+            Title = _loc["InstallDirLabel"],
             Multiselect = false
         };
 
@@ -117,19 +169,19 @@ public partial class SetupWindow : Window
         var targetDir = InstallDirTextBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(targetDir))
         {
-            System.Windows.MessageBox.Show(this, "请选择有效的安装目录。", "安装提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show(this, _loc["ErrEmptyDir"], "BingDailyWallpaper", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         var options = new SetupOptions
         {
             InstallDirectory = targetDir,
+            Language = _currentLangCode,
             CreateDesktopShortcut = DesktopShortcutCheckBox.IsChecked == true,
             CreateStartMenuShortcut = StartMenuShortcutCheckBox.IsChecked == true,
             EnableAutoStart = AutoStartCheckBox.IsChecked == true
         };
 
-        // If target directory requires administrator permission (e.g., C:\Program Files) and not currently elevated, request UAC elevation seamlessly
         if (!App.IsRunningAsAdministrator() && RequiresElevationForDirectory(targetDir))
         {
             var selfExe = Environment.ProcessPath;
@@ -140,7 +192,7 @@ public partial class SetupWindow : Window
                     var psi = new ProcessStartInfo
                     {
                         FileName = selfExe,
-                        Arguments = $"--elevated-gui --dir=\"{targetDir}\" --desktop={options.CreateDesktopShortcut} --startmenu={options.CreateStartMenuShortcut} --autostart={options.EnableAutoStart}",
+                        Arguments = $"--elevated-gui --lang=\"{options.Language}\" --dir=\"{targetDir}\" --desktop={options.CreateDesktopShortcut} --startmenu={options.CreateStartMenuShortcut} --autostart={options.EnableAutoStart}",
                         UseShellExecute = true,
                         Verb = "runas"
                     };
@@ -152,8 +204,8 @@ public partial class SetupWindow : Window
                 {
                     System.Windows.MessageBox.Show(
                         this,
-                        "安装到系统受保护目录（如 Program Files）需要管理员权限。您可以重新点击允许授权，或点击“浏览...”选择其他磁盘目录安装。",
-                        "需要管理员权限",
+                        _loc["NeedAdminMsg"],
+                        "BingDailyWallpaper",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
                     return;
@@ -167,8 +219,10 @@ public partial class SetupWindow : Window
     private async Task RunInstallationAsync(SetupOptions options)
     {
         _isInstalling = true;
+        SetupLangComboBox.IsEnabled = false;
         ConfigStepPanel.Visibility = Visibility.Collapsed;
         ProgressStepPanel.Visibility = Visibility.Visible;
+        ProgressHeadlineText.Text = _loc["InstallingTitle"];
         PrimaryActionButton.IsEnabled = false;
         CancelButton.IsEnabled = false;
 
@@ -185,16 +239,18 @@ public partial class SetupWindow : Window
             _installCompleted = true;
             _isInstalling = false;
 
-            ProgressHeadlineText.Text = "✓ BingDailyWallpaper v0.1 安装完成！";
-            ProgressDetailText.Text = $"已安装至：{_installedDirectory}";
+            SetupLangComboBox.IsEnabled = true;
+            ProgressHeadlineText.Text = _loc["InstalledTitle"];
+            ProgressDetailText.Text = string.Format(_loc["InstalledSubFmt"], _installedDirectory);
             LaunchAfterFinishCheckBox.Visibility = Visibility.Visible;
             CancelButton.Visibility = Visibility.Collapsed;
-            PrimaryActionButton.Content = "完成";
+            PrimaryActionButton.Content = _loc["BtnFinish"];
             PrimaryActionButton.IsEnabled = true;
         }
         catch (Exception ex)
         {
             _isInstalling = false;
+            SetupLangComboBox.IsEnabled = true;
             ConfigStepPanel.Visibility = Visibility.Visible;
             ProgressStepPanel.Visibility = Visibility.Collapsed;
             PrimaryActionButton.IsEnabled = true;
@@ -202,8 +258,8 @@ public partial class SetupWindow : Window
 
             System.Windows.MessageBox.Show(
                 this,
-                $"安装过程中发生错误：\n{ex.Message}",
-                "安装失败",
+                ex.Message,
+                "BingDailyWallpaper",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
         }
@@ -227,10 +283,6 @@ public partial class SetupWindow : Window
             File.WriteAllText(probeFile, "");
             File.Delete(probeFile);
             return false;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return true;
         }
         catch
         {

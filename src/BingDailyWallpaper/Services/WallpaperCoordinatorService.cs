@@ -36,27 +36,18 @@ public sealed class WallpaperCoordinatorService : IDisposable
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
 
-        // Check schedule every 20 seconds, starting 2 seconds after startup
         _schedulerTimer = new System.Threading.Timer(OnSchedulerTick, null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(20));
     }
 
-    /// <summary>
-    /// Pure scheduling rule:
-    /// 1. First-ever run (never fetched before): fetch immediately so user sees today's wallpaper right away.
-    /// 2. If local time >= ScheduledTime (e.g. 08:00, or 09:30 when PC booted late after missing 08:00):
-    ///    run if today hasn't been updated at/after ScheduledTime for the current Region.
-    /// </summary>
     public static bool ShouldRunAutoUpdate(AppSettings settings, DateTime now)
     {
         var today = now.ToString("yyyy-MM-dd");
 
-        // Brand-new installation: fetch once immediately even if before 08:00 AM
         if (string.IsNullOrWhiteSpace(settings.LastAutoUpdateDate))
         {
             return true;
         }
 
-        // Reach or pass scheduled time (covers exact 08:00 trigger AND missed-time catch-up after boot/wake)
         if (now.TimeOfDay >= settings.ScheduledTime)
         {
             bool updatedTodayForSameRegion =
@@ -70,6 +61,14 @@ public sealed class WallpaperCoordinatorService : IDisposable
         return false;
     }
 
+    public void SaveAppearancePreference(string languageCode, AppThemeMode theme)
+    {
+        CurrentSettings.Language = languageCode;
+        CurrentSettings.Theme = theme;
+        CurrentSettings.Normalize();
+        _settingsService.Save(CurrentSettings);
+    }
+
     public void UpdateSettings(AppSettings updated)
     {
         updated.Normalize();
@@ -77,7 +76,6 @@ public sealed class WallpaperCoordinatorService : IDisposable
         _settingsService.Save(CurrentSettings);
         AutoStartService.SyncAutoStart(CurrentSettings.AutoStartWithWindows);
 
-        // Reset retry backoff so newly saved schedule/region takes effect promptly
         _nextAllowedAutoRetry = DateTime.MinValue;
         _ = CheckAndRunScheduledUpdateAsync();
     }
@@ -86,26 +84,23 @@ public sealed class WallpaperCoordinatorService : IDisposable
     {
         if (!await _updateGate.WaitAsync(isManual ? TimeSpan.FromSeconds(5) : TimeSpan.Zero, cancellationToken).ConfigureAwait(false))
         {
-            if (isManual)
-                NotifyStatus("正在执行壁纸更新任务，请稍候...", false);
             return null;
         }
 
         try
         {
             var settings = CurrentSettings.Clone();
-            NotifyStatus($"正在从微软必应 ({settings.Region}) 获取今日高清壁纸...", true);
+            NotifyStatus(LocalizationService.Format("Loc_StatusFetchingFmt", settings.Region), true);
 
             var metadata = await _bingApiService.FetchTodayMetadataAsync(settings.Region, cancellationToken).ConfigureAwait(false);
-            NotifyStatus($"正在下载壁纸《{metadata.DisplayTitle}》...", true);
+            NotifyStatus(LocalizationService.Format("Loc_StatusDownloadingFmt", metadata.DisplayTitle), true);
 
             await _bingApiService.DownloadWallpapersAsync(metadata, settings, forceRedownload: false, cancellationToken).ConfigureAwait(false);
 
-            // Preferred wallpaper when Both are downloaded is 4K per user requirement
             var preferredPath = metadata.PreferredLocalPath;
             if (string.IsNullOrWhiteSpace(preferredPath) || !File.Exists(preferredPath))
             {
-                throw new InvalidOperationException("壁纸下载完成但未找到本地图片文件。");
+                throw new InvalidOperationException("Downloaded wallpaper file missing.");
             }
 
             WallpaperNativeService.SetDesktopWallpaper(preferredPath);
@@ -136,24 +131,23 @@ public sealed class WallpaperCoordinatorService : IDisposable
                 var cleanup = CleanupService.RunCleanup(CurrentSettings);
                 if (cleanup.DeletedFilesCount > 0)
                 {
-                    LoggerService.Info($"已完成自动清理：共删除 {cleanup.DeletedFilesCount} 张过期壁纸");
+                    LoggerService.Info($"自动清理完成：共删除 {cleanup.DeletedFilesCount} 张过期壁纸");
                 }
             }
 
             var resInfo = metadata.Has4KFile && preferredPath == metadata.LocalPath4K ? "4K UHD" : "1080P";
-            NotifyStatus($"壁纸已更新为《{metadata.DisplayTitle}》({resInfo})", false);
+            NotifyStatus(LocalizationService.Format("Loc_StatusUpdatedFmt", metadata.DisplayTitle, resInfo), false);
             WallpaperUpdated?.Invoke(metadata);
             return metadata;
         }
         catch (Exception ex)
         {
             LoggerService.Error("更新每日壁纸失败", ex);
-            NotifyStatus($"更新失败：{ex.Message}", false);
+            NotifyStatus(LocalizationService.Format("Loc_StatusFailedFmt", ex.Message), false);
             if (isManual)
             {
                 throw;
             }
-            // Back off 60s before next automatic retry (e.g. waiting for Wi-Fi after boot)
             _nextAllowedAutoRetry = DateTime.Now.AddSeconds(60);
             return null;
         }
@@ -163,9 +157,51 @@ public sealed class WallpaperCoordinatorService : IDisposable
         }
     }
 
+    public async Task<int> DownloadPastWallpapersAsync(
+        int pastDaysCount,
+        AppSettings? unsavedFormSettings = null,
+        IProgress<(int Current, int Total)>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        await _updateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var effectiveSettings = (unsavedFormSettings ?? CurrentSettings).Clone();
+            effectiveSettings.Normalize();
+
+            var items = await _bingApiService.FetchRecentMetadataListAsync(
+                effectiveSettings.Region,
+                count: pastDaysCount,
+                includeToday: false,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            int total = items.Count;
+            int downloaded = 0;
+
+            for (int i = 0; i < total; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var item = items[i];
+                progress?.Report((i + 1, total));
+                NotifyStatus(LocalizationService.Format("Loc_DownloadingPastFmt", i + 1, total), true);
+
+                await _bingApiService.DownloadWallpapersAsync(item, effectiveSettings, forceRedownload: false, cancellationToken).ConfigureAwait(false);
+                _historyService.Upsert(item);
+                downloaded++;
+            }
+
+            NotifyStatus(LocalizationService.Format("Loc_DownloadPastDoneFmt", downloaded), false);
+            return downloaded;
+        }
+        finally
+        {
+            _updateGate.Release();
+        }
+    }
+
     public async Task ApplyExistingWallpaperAsync(WallpaperMetadata item, bool? prefer4K = null, bool alsoLockScreen = false)
     {
-        string? target = null;
+        string? target;
         if (prefer4K == true && item.Has4KFile)
             target = item.LocalPath4K;
         else if (prefer4K == false && item.Has1080PFile)
@@ -175,7 +211,7 @@ public sealed class WallpaperCoordinatorService : IDisposable
 
         if (string.IsNullOrWhiteSpace(target) || !File.Exists(target))
         {
-            throw new FileNotFoundException("该历史壁纸的本地文件已被移动或删除。");
+            throw new FileNotFoundException("Wallpaper image file not found on disk.");
         }
 
         WallpaperNativeService.SetDesktopWallpaper(target);
@@ -186,7 +222,7 @@ public sealed class WallpaperCoordinatorService : IDisposable
 
         CurrentSettings.CurrentWallpaperPath = target;
         _settingsService.Save(CurrentSettings);
-        NotifyStatus($"已切换壁纸为《{item.DisplayTitle}》", false);
+        NotifyStatus(LocalizationService.Format("Loc_StatusSwitchedFmt", item.DisplayTitle), false);
         WallpaperUpdated?.Invoke(item);
     }
 

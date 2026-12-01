@@ -9,7 +9,8 @@ namespace BingDailyWallpaper.Uninstaller;
 public sealed class InstallManifest
 {
     public string AppName { get; set; } = "BingDailyWallpaper";
-    public string Version { get; set; } = "0.1";
+    public string Version { get; set; } = "0.2";
+    public string Language { get; set; } = "zh-CN";
     public string InstallDirectory { get; set; } = string.Empty;
     public string DesktopShortcutPath { get; set; } = string.Empty;
     public string StartMenuFolderPath { get; set; } = string.Empty;

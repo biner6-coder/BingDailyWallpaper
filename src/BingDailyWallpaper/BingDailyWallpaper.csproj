@@ -9,9 +9,9 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>BingDailyWallpaper</AssemblyName>
     <RootNamespace>BingDailyWallpaper</RootNamespace>
-    <Version>0.1.0</Version>
-    <FileVersion>0.1.0.0</FileVersion>
-    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <Version>0.2.0</Version>
+    <FileVersion>0.2.0.0</FileVersion>
+    <AssemblyVersion>0.2.0.0</AssemblyVersion>
     <Product>BingDailyWallpaper</Product>
     <Company>BingDailyWallpaper</Company>
     <Description>Microsoft Bing Daily Wallpaper Downloader &amp; Auto Switcher for Windows 10/11</Description>

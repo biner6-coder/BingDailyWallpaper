@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Windows;
 using Forms = System.Windows.Forms;
 
 namespace BingDailyWallpaper.Services;
@@ -9,6 +8,12 @@ namespace BingDailyWallpaper.Services;
 public sealed class TrayIconService : IDisposable
 {
     private readonly Forms.NotifyIcon _notifyIcon;
+    private readonly Forms.ToolStripMenuItem _openItem;
+    private readonly Forms.ToolStripMenuItem _updateItem;
+    private readonly Forms.ToolStripMenuItem _open1080Item;
+    private readonly Forms.ToolStripMenuItem _open4KItem;
+    private readonly Forms.ToolStripMenuItem _exitItem;
+
     private readonly Action _showMainWindow;
     private readonly Func<Task> _updateNowAsync;
     private readonly Func<string> _get1080Folder;
@@ -32,17 +37,17 @@ public sealed class TrayIconService : IDisposable
 
         _notifyIcon = new Forms.NotifyIcon
         {
-            Text = "BingDailyWallpaper - 必应每日高清壁纸",
+            Text = LocalizationService.Get("Loc_TrayTooltip"),
             Icon = LoadTrayIcon(),
             Visible = true
         };
 
         var menu = new Forms.ContextMenuStrip();
-        var openItem = new Forms.ToolStripMenuItem("打开主界面", null, (_, _) => _showMainWindow())
+        _openItem = new Forms.ToolStripMenuItem(LocalizationService.Get("Loc_TrayOpen"), null, (_, _) => _showMainWindow())
         {
             Font = new Font(menu.Font, System.Drawing.FontStyle.Bold)
         };
-        var updateItem = new Forms.ToolStripMenuItem("立即获取并更换今日壁纸", null, async (_, _) =>
+        _updateItem = new Forms.ToolStripMenuItem(LocalizationService.Get("Loc_TrayUpdateNow"), null, async (_, _) =>
         {
             try
             {
@@ -50,20 +55,20 @@ public sealed class TrayIconService : IDisposable
             }
             catch (Exception ex)
             {
-                ShowNotification("更新壁纸失败", ex.Message, Forms.ToolTipIcon.Warning);
+                ShowNotification("BingDailyWallpaper", ex.Message, Forms.ToolTipIcon.Warning);
             }
         });
-        var open1080Item = new Forms.ToolStripMenuItem("打开 1080P 保存文件夹", null, (_, _) => OpenFolderSafe(_get1080Folder()));
-        var open4KItem = new Forms.ToolStripMenuItem("打开 4K 保存文件夹", null, (_, _) => OpenFolderSafe(_get4KFolder()));
-        var exitItem = new Forms.ToolStripMenuItem("退出程序", null, (_, _) => _exitApplication());
+        _open1080Item = new Forms.ToolStripMenuItem(LocalizationService.Get("Loc_TrayOpen1080"), null, (_, _) => OpenFolderSafe(_get1080Folder()));
+        _open4KItem = new Forms.ToolStripMenuItem(LocalizationService.Get("Loc_TrayOpen4K"), null, (_, _) => OpenFolderSafe(_get4KFolder()));
+        _exitItem = new Forms.ToolStripMenuItem(LocalizationService.Get("Loc_TrayExit"), null, (_, _) => _exitApplication());
 
-        menu.Items.Add(openItem);
-        menu.Items.Add(updateItem);
+        menu.Items.Add(_openItem);
+        menu.Items.Add(_updateItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(open1080Item);
-        menu.Items.Add(open4KItem);
+        menu.Items.Add(_open1080Item);
+        menu.Items.Add(_open4KItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(exitItem);
+        menu.Items.Add(_exitItem);
 
         _notifyIcon.ContextMenuStrip = menu;
         _notifyIcon.MouseClick += (_, e) =>
@@ -74,6 +79,22 @@ public sealed class TrayIconService : IDisposable
             }
         };
         _notifyIcon.DoubleClick += (_, _) => _showMainWindow();
+
+        LocalizationService.LanguageChanged += OnLanguageChanged;
+    }
+
+    private void OnLanguageChanged(string _)
+    {
+        if (_disposed)
+            return;
+
+        var tip = LocalizationService.Get("Loc_TrayTooltip");
+        _notifyIcon.Text = tip.Length > 63 ? tip[..63] : tip;
+        _openItem.Text = LocalizationService.Get("Loc_TrayOpen");
+        _updateItem.Text = LocalizationService.Get("Loc_TrayUpdateNow");
+        _open1080Item.Text = LocalizationService.Get("Loc_TrayOpen1080");
+        _open4KItem.Text = LocalizationService.Get("Loc_TrayOpen4K");
+        _exitItem.Text = LocalizationService.Get("Loc_TrayExit");
     }
 
     public void NotifyMinimizedToTray()
@@ -82,7 +103,10 @@ public sealed class TrayIconService : IDisposable
             return;
 
         _balloonShownOnce = true;
-        ShowNotification("BingDailyWallpaper 正在后台运行", "已最小化到系统托盘，将按设定时间每天自动更换壁纸。", Forms.ToolTipIcon.Info);
+        ShowNotification(
+            LocalizationService.Get("Loc_TrayMinimizedTitle"),
+            LocalizationService.Get("Loc_TrayMinimizedBody"),
+            Forms.ToolTipIcon.Info);
     }
 
     public void ShowNotification(string title, string message, Forms.ToolTipIcon icon = Forms.ToolTipIcon.Info)
@@ -157,6 +181,7 @@ public sealed class TrayIconService : IDisposable
             return;
 
         _disposed = true;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
     }
