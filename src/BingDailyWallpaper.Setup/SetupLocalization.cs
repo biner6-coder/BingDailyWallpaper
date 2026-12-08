@@ -49,8 +49,8 @@ public static class SetupLocalization
     {
         "zh-TW" => new()
         {
-            ["WindowTitle"] = "BingDailyWallpaper v0.2 安裝精靈",
-            ["HeaderTitle"] = "安裝 BingDailyWallpaper v0.2",
+            ["WindowTitle"] = "BingDailyWallpaper v0.3 安裝精靈",
+            ["HeaderTitle"] = "安裝 BingDailyWallpaper v0.3",
             ["HeaderSubtitle"] = "微軟必應每日高畫質桌布工具（Windows 10 / 11 x64）",
             ["InstallDirLabel"] = "選擇安裝位置：",
             ["BrowseBtn"] = "瀏覽...",
@@ -64,7 +64,7 @@ public static class SetupLocalization
             ["BtnInstall"] = "立即安裝",
             ["BtnFinish"] = "完成",
             ["InstallingTitle"] = "正在安裝 BingDailyWallpaper...",
-            ["InstalledTitle"] = "✓ BingDailyWallpaper v0.2 安裝完成！",
+            ["InstalledTitle"] = "✓ BingDailyWallpaper v0.3 安裝完成！",
             ["InstalledSubFmt"] = "已安裝至：{0}",
             ["ChkLaunchNow"] = "立即啟動 BingDailyWallpaper",
             ["StepStopOld"] = "正在檢查執行中的舊版程序...",
@@ -78,8 +78,8 @@ public static class SetupLocalization
         },
         "en-US" => new()
         {
-            ["WindowTitle"] = "BingDailyWallpaper v0.2 Setup",
-            ["HeaderTitle"] = "Install BingDailyWallpaper v0.2",
+            ["WindowTitle"] = "BingDailyWallpaper v0.3 Setup",
+            ["HeaderTitle"] = "Install BingDailyWallpaper v0.3",
             ["HeaderSubtitle"] = "Microsoft Bing Daily Wallpaper Switcher (Windows 10 / 11 x64)",
             ["InstallDirLabel"] = "Destination Folder:",
             ["BrowseBtn"] = "Browse...",
@@ -93,7 +93,7 @@ public static class SetupLocalization
             ["BtnInstall"] = "Install Now",
             ["BtnFinish"] = "Finish",
             ["InstallingTitle"] = "Installing BingDailyWallpaper...",
-            ["InstalledTitle"] = "✓ BingDailyWallpaper v0.2 Installed Successfully!",
+            ["InstalledTitle"] = "✓ BingDailyWallpaper v0.3 Installed Successfully!",
             ["InstalledSubFmt"] = "Installed to: {0}",
             ["ChkLaunchNow"] = "Launch BingDailyWallpaper now",
             ["StepStopOld"] = "Checking for running instances...",
@@ -107,8 +107,8 @@ public static class SetupLocalization
         },
         "ja-JP" => new()
         {
-            ["WindowTitle"] = "BingDailyWallpaper v0.2 セットアップ",
-            ["HeaderTitle"] = "BingDailyWallpaper v0.2 のインストール",
+            ["WindowTitle"] = "BingDailyWallpaper v0.3 セットアップ",
+            ["HeaderTitle"] = "BingDailyWallpaper v0.3 のインストール",
             ["HeaderSubtitle"] = "Microsoft Bing 毎日の高画質壁紙ツール（Windows 10 / 11 x64）",
             ["InstallDirLabel"] = "インストール先フォルダー：",
             ["BrowseBtn"] = "参照...",
@@ -122,7 +122,7 @@ public static class SetupLocalization
             ["BtnInstall"] = "インストール",
             ["BtnFinish"] = "完了",
             ["InstallingTitle"] = "BingDailyWallpaper をインストールしています...",
-            ["InstalledTitle"] = "✓ BingDailyWallpaper v0.2 のインストールが完了しました！",
+            ["InstalledTitle"] = "✓ BingDailyWallpaper v0.3 のインストールが完了しました！",
             ["InstalledSubFmt"] = "インストール先：{0}",
             ["ChkLaunchNow"] = "今すぐ BingDailyWallpaper を起動する",
             ["StepStopOld"] = "実行中のプロセスを確認中...",
@@ -136,8 +136,8 @@ public static class SetupLocalization
         },
         "ko-KR" => new()
         {
-            ["WindowTitle"] = "BingDailyWallpaper v0.2 설치 마법사",
-            ["HeaderTitle"] = "BingDailyWallpaper v0.2 설치",
+            ["WindowTitle"] = "BingDailyWallpaper v0.3 설치 마법사",
+            ["HeaderTitle"] = "BingDailyWallpaper v0.3 설치",
             ["HeaderSubtitle"] = "Microsoft Bing 일일 고화질 배경화면 도구 (Windows 10 / 11 x64)",
             ["InstallDirLabel"] = "설치 위치 선택:",
             ["BrowseBtn"] = "찾아보기...",
@@ -151,7 +151,7 @@ public static class SetupLocalization
             ["BtnInstall"] = "지금 설치",
             ["BtnFinish"] = "완료",
             ["InstallingTitle"] = "BingDailyWallpaper 설치 중...",
-            ["InstalledTitle"] = "✓ BingDailyWallpaper v0.2 설치가 완료되었습니다!",
+            ["InstalledTitle"] = "✓ BingDailyWallpaper v0.3 설치가 완료되었습니다!",
             ["InstalledSubFmt"] = "설치 경로: {0}",
             ["ChkLaunchNow"] = "지금 BingDailyWallpaper 실행",
             ["StepStopOld"] = "실행 중인 이전 프로세스 확인 중...",
@@ -165,8 +165,8 @@ public static class SetupLocalization
         },
         _ => new()
         {
-            ["WindowTitle"] = "BingDailyWallpaper v0.2 安装向导",
-            ["HeaderTitle"] = "安装 BingDailyWallpaper v0.2",
+            ["WindowTitle"] = "BingDailyWallpaper v0.3 安装向导",
+            ["HeaderTitle"] = "安装 BingDailyWallpaper v0.3",
             ["HeaderSubtitle"] = "微软必应每日高清壁纸自动获取与更换工具（Windows 10 / 11 x64）",
             ["InstallDirLabel"] = "选择安装位置：",
             ["BrowseBtn"] = "浏览...",
@@ -180,7 +180,7 @@ public static class SetupLocalization
             ["BtnInstall"] = "立即安装",
             ["BtnFinish"] = "完成",
             ["InstallingTitle"] = "正在安装 BingDailyWallpaper...",
-            ["InstalledTitle"] = "✓ BingDailyWallpaper v0.2 安装完成！",
+            ["InstalledTitle"] = "✓ BingDailyWallpaper v0.3 安装完成！",
             ["InstalledSubFmt"] = "已安装至：{0}",
             ["ChkLaunchNow"] = "立即启动 BingDailyWallpaper",
             ["StepStopOld"] = "正在检查运行中的旧版本进程...",

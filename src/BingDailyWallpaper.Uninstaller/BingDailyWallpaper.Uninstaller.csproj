@@ -8,8 +8,8 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>Uninstall</AssemblyName>
     <RootNamespace>BingDailyWallpaper.Uninstaller</RootNamespace>
-    <Version>0.2.0</Version>
-    <FileVersion>0.2.0.0</FileVersion>
+    <Version>0.3.0</Version>
+    <FileVersion>0.3.0.0</FileVersion>
     <Product>BingDailyWallpaper Uninstaller</Product>
     <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>

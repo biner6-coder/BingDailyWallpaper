@@ -32,7 +32,7 @@ public sealed class SetupOptions
 public sealed class InstallManifest
 {
     public string AppName { get; set; } = "BingDailyWallpaper";
-    public string Version { get; set; } = "0.2";
+    public string Version { get; set; } = "0.3";
     public string Language { get; set; } = "zh-CN";
     public string InstallDirectory { get; set; } = string.Empty;
     public string DesktopShortcutPath { get; set; } = string.Empty;
@@ -43,7 +43,7 @@ public sealed class InstallManifest
 public static class InstallerEngine
 {
     public const string AppDisplayName = "BingDailyWallpaper";
-    public const string AppVersion = "0.2";
+    public const string AppVersion = "0.3";
     public const string UninstallSubKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BingDailyWallpaper";
 
     public static async Task InstallAsync(
@@ -76,7 +76,7 @@ public static class InstallerEngine
                     var relPath = Path.GetRelativePath(setupBaseDir, srcFile);
                     var fileName = Path.GetFileName(srcFile);
 
-                    // Skip Setup's own entry binaries (e.g. BingDailyWallpaper_v0.2-windows-x64.*)
+                    // Skip Setup's own entry binaries (e.g. BingDailyWallpaper_v0.3-windows-x64.*)
                     if (fileName.StartsWith("BingDailyWallpaper_v", StringComparison.OrdinalIgnoreCase))
                         continue;
 

@@ -7,7 +7,7 @@
 **Bing's photo of the day for Windows 10 and 11, quietly kept fresh.**
 
 A lightweight desktop app for Windows 10 and Windows 11 with no ads, no feeds, and no extra clutter:<br>
-fetches Microsoft Bing's daily wallpaper in 1080P and 4K UHD on your schedule, saves each resolution to its own folder, and catches up automatically if your PC was off.<br>
+fetches Microsoft Bing's daily wallpaper in 1080P and 4K UHD on your schedule, saves each resolution to its own folder, and keeps your desktop fresh automatically.<br>
 <sub>Developed with the assistance of <b>Google Antigravity</b>.</sub>
 
 [中文](README.md) · **English**
@@ -31,17 +31,16 @@ fetches Microsoft Bing's daily wallpaper in 1080P and 4K UHD on your schedule, s
 ## Features
 
 <p align="center">
-  <img src="docs/img/history.png" width="88%" alt="Local wallpaper history with one-click desktop and lock screen switching">
+  <img src="docs/img/history.png" width="88%" alt="Local wallpaper history with one-click desktop switching">
 </p>
 
 - **Official Microsoft Bing feed**: pulls the daily photo, title, and photographer story straight from Microsoft Bing's official archive endpoint, with automatic endpoint failover.
 - **Separate 1080P and 4K folders**: download `1080P` only, `4K UHD` only, or both at once (when both are downloaded, the 4K image is applied to your desktop first). Each resolution has its own configurable folder, defaulting to your system `Pictures` directory.
-- **One-click past days downloader**: new installs can grab the past `3`, `7`, or `14` days of Bing wallpapers right from Settings so your local gallery is ready to browse immediately.
-- **Scheduled updates & missed-boot catch-up**: updates daily at `08:00` by default (configurable to any minute of the day). If your PC is powered off, asleep, or offline at the scheduled time, it automatically catches up once the machine wakes and reconnects.
-- **15 Bing regions**: defaults to China (`zh-CN`), with built-in switching for the US (`en-US`), Japan (`ja-JP`), UK (`en-GB`), Germany (`de-DE`), France (`fr-FR`), Hong Kong (`zh-HK`), Taiwan (`zh-TW`), Canada, Australia, and more.
-- **5 UI languages & Day/Night themes**: both the Setup installer and main app support live switching between **Simplified Chinese, Traditional Chinese, English, Japanese, and Korean**, plus full **Light (Day)** and **Dark (Night)** color themes with native dark titlebar integration.
-- **Automatic cleanup**: keeps the last `30` days of wallpapers by default, accepts any custom day count, and can be turned off completely if you want to keep every photo forever (the active desktop wallpaper is always protected).
-- **Local history, Lock Screen sync & update checker**: apply any saved wallpaper to your desktop or Windows Lock Screen in one click, and check GitHub Releases for new versions directly in Settings.
+- **Startup-delayed fetch & manual daily schedule**: optionally fetch and apply the latest wallpaper `x` minute(s) after launching the app (default `1` min), and manually set any 24-hour `HH:mm` daily change time (always fetches the latest Bing wallpaper right before updating your desktop).
+- **Fetch wallpapers from past days**: grab the past `3`, `7`, or `14` days of Bing wallpapers in one click from Settings to populate your local wallpaper history right away.
+- **16 Bing regions**: defaults to China (`zh-CN`), with built-in switching for the US (`en-US`), Japan (`ja-JP`), South Korea (`ko-KR`), UK (`en-GB`), Germany (`de-DE`), France (`fr-FR`), Hong Kong (`zh-HK`), Taiwan (`zh-TW`), Canada, Australia, and more.
+- **5 UI languages & Day/Night themes**: both the Setup installer and main app support live switching between **Simplified Chinese, Traditional Chinese, English, Japanese, and Korean** (including localized pure-language wallpaper titles, stories, and region names), plus **Light (Day)** and **Dark (Night)** themes.
+- **Automatic cleanup & update checker**: keeps the last `30` days of wallpapers by default (customizable or toggleable off, protecting the active wallpaper), and checks GitHub Releases for new versions directly in Settings.
 
 <a id="install"></a>
 
@@ -49,7 +48,7 @@ fetches Microsoft Bing's daily wallpaper in 1080P and 4K UHD on your schedule, s
 
 The installer bundles a self-contained runtime — no separate `.NET` download is required on a clean Windows 10 or Windows 11 PC.
 
-1. Download `BingDailyWallpaper_v0.2-windows-x64.exe` from [Releases](https://github.com/biner6-coder/BingDailyWallpaper/releases/latest).
+1. Download `BingDailyWallpaper_v0.3-windows-x64.exe` from [Releases](https://github.com/biner6-coder/BingDailyWallpaper/releases/latest).
 2. Run the setup wizard:
    - Pick your preferred language at the top right (`简体中文` / `繁體中文` / `English` / `日本語` / `한국어`) — the installed app will open in that language automatically.
    - Choose any installation folder (defaults to `C:\Program Files\BingDailyWallpaper`).
@@ -68,17 +67,17 @@ Written in native C# / WPF with **zero third-party NuGet dependencies**. Buildin
 # Run the automated unit & integration test suite
 dotnet run --project tests/BingDailyWallpaper.Tests/BingDailyWallpaper.Tests.csproj -c Release
 
-# Restore the win-x64 runtime and build BingDailyWallpaper_v0.2-windows-x64.exe
+# Restore the win-x64 runtime and build BingDailyWallpaper_v0.3-windows-x64.exe
 dotnet restore BingDailyWallpaper.sln -r win-x64
 powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
 ```
 
 Project layout:
 
-- `src/BingDailyWallpaper/`: main desktop app (WPF UI, 5-language & Light/Dark theme engine, system tray, Bing API client, past-days downloader, scheduler, cleanup, update checker)
-- `src/BingDailyWallpaper.Setup/`: multi-language setup wizard producing `BingDailyWallpaper_v0.2-windows-x64.exe`
+- `src/BingDailyWallpaper/`: main desktop app (WPF UI, 5-language & Light/Dark theme engine, system tray, localized Bing API client, startup-delay & scheduled updater, past-days downloader, cleanup, update checker)
+- `src/BingDailyWallpaper.Setup/`: multi-language setup wizard producing `BingDailyWallpaper_v0.3-windows-x64.exe`
 - `src/BingDailyWallpaper.Uninstaller/`: localized Control Panel uninstaller (`Uninstall.exe`)
-- `tests/BingDailyWallpaper.Tests/`: automated tests for settings, 5-language packs, themes, multi-day downloads, missed-boot scheduling, cleanup, and version checking
+- `tests/BingDailyWallpaper.Tests/`: automated tests for settings, 5-language wallpaper caption purity, themes, multi-day downloads, startup & daily schedules, cleanup, and version checking
 
 ## License
 

@@ -3,8 +3,8 @@ namespace BingDailyWallpaper.Models;
 public static class AppInfo
 {
     public const string AppName = "BingDailyWallpaper";
-    public const string Version = "0.2";
-    public const string FullVersion = "0.2.0";
+    public const string Version = "0.3";
+    public const string FullVersion = "0.3.0";
     public const string Architecture = "windows-x64";
     public const string GitHubOwner = "biner6-coder";
     public const string GitHubRepo = "BingDailyWallpaper";

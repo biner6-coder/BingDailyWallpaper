@@ -27,6 +27,18 @@ public sealed class AppSettings
 
     public string Folder4K { get; set; } = GetDefaultFolder4K();
 
+    /// <summary>
+    /// Fetch latest wallpaper and set as desktop wallpaper X minutes after software startup.
+    /// </summary>
+    public bool StartupDelayFetchEnabled { get; set; } = true;
+
+    public int StartupDelayMinutes { get; set; } = 1;
+
+    /// <summary>
+    /// Daily scheduled wallpaper update (fetches latest wallpaper right before changing).
+    /// </summary>
+    public bool DailyScheduleEnabled { get; set; } = true;
+
     public int UpdateHour { get; set; } = 8;
 
     public int UpdateMinute { get; set; } = 0;
@@ -41,8 +53,6 @@ public sealed class AppSettings
 
     public bool MinimizeToTrayOnClose { get; set; } = true;
 
-    public bool SyncLockScreen { get; set; } = false;
-
     public string Language { get; set; } = DetectDefaultLanguageCode();
 
     public AppThemeMode Theme { get; set; } = AppThemeMode.Light;
@@ -52,6 +62,8 @@ public sealed class AppSettings
     public bool LastAutoUpdateAfterSchedule { get; set; } = false;
 
     public string LastAutoUpdateRegion { get; set; } = string.Empty;
+
+    public string LastScheduledTriggerKey { get; set; } = string.Empty;
 
     public string CurrentWallpaperPath { get; set; } = string.Empty;
 
@@ -110,6 +122,7 @@ public sealed class AppSettings
         if (string.IsNullOrWhiteSpace(Folder4K))
             Folder4K = GetDefaultFolder4K();
 
+        StartupDelayMinutes = Math.Clamp(StartupDelayMinutes, 1, 1440);
         UpdateHour = Math.Clamp(UpdateHour, 0, 23);
         UpdateMinute = Math.Clamp(UpdateMinute, 0, 59);
 
@@ -126,10 +139,7 @@ public sealed class AppSettings
             Language = validLangs.First(l => l.Equals(Language, StringComparison.OrdinalIgnoreCase));
         }
 
-        if (RetentionDays < 1)
-            RetentionDays = 1;
-        else if (RetentionDays > 3650)
-            RetentionDays = 3650;
+        RetentionDays = Math.Clamp(RetentionDays, 1, 3650);
     }
 
     public AppSettings Clone()
@@ -139,6 +149,9 @@ public sealed class AppSettings
             DownloadMode = DownloadMode,
             Folder1080P = Folder1080P,
             Folder4K = Folder4K,
+            StartupDelayFetchEnabled = StartupDelayFetchEnabled,
+            StartupDelayMinutes = StartupDelayMinutes,
+            DailyScheduleEnabled = DailyScheduleEnabled,
             UpdateHour = UpdateHour,
             UpdateMinute = UpdateMinute,
             Region = Region,
@@ -146,12 +159,12 @@ public sealed class AppSettings
             RetentionDays = RetentionDays,
             AutoStartWithWindows = AutoStartWithWindows,
             MinimizeToTrayOnClose = MinimizeToTrayOnClose,
-            SyncLockScreen = SyncLockScreen,
             Language = Language,
             Theme = Theme,
             LastAutoUpdateDate = LastAutoUpdateDate,
             LastAutoUpdateAfterSchedule = LastAutoUpdateAfterSchedule,
             LastAutoUpdateRegion = LastAutoUpdateRegion,
+            LastScheduledTriggerKey = LastScheduledTriggerKey,
             CurrentWallpaperPath = CurrentWallpaperPath
         };
     }

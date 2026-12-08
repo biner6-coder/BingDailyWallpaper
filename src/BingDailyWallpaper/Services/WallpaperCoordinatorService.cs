@@ -5,6 +5,13 @@ using Microsoft.Win32;
 
 namespace BingDailyWallpaper.Services;
 
+public enum UpdateTriggerSource
+{
+    Manual = 0,
+    StartupDelay = 1,
+    DailySchedule = 2
+}
+
 public sealed class WallpaperCoordinatorService : IDisposable
 {
     private readonly SettingsService _settingsService;
@@ -12,8 +19,12 @@ public sealed class WallpaperCoordinatorService : IDisposable
     private readonly BingApiService _bingApiService;
     private readonly SemaphoreSlim _updateGate = new(1, 1);
     private readonly System.Threading.Timer _schedulerTimer;
+    private System.Threading.Timer? _startupDelayTimer;
 
     private DateTime _nextAllowedAutoRetry = DateTime.MinValue;
+    private string _lastStatusKey = "Loc_StatusReady";
+    private object[] _lastStatusArgs = [];
+    private bool _isBusyState;
     private bool _disposed;
 
     public AppSettings CurrentSettings { get; private set; }
@@ -24,7 +35,8 @@ public sealed class WallpaperCoordinatorService : IDisposable
     public WallpaperCoordinatorService(
         SettingsService settingsService,
         HistoryService historyService,
-        BingApiService bingApiService)
+        BingApiService bingApiService,
+        bool enableTimers = true)
     {
         _settingsService = settingsService;
         _historyService = historyService;
@@ -33,32 +45,124 @@ public sealed class WallpaperCoordinatorService : IDisposable
 
         AutoStartService.SyncAutoStart(CurrentSettings.AutoStartWithWindows);
 
-        SystemEvents.PowerModeChanged += OnPowerModeChanged;
-        NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+        LocalizationService.LanguageChanged += OnUiLanguageChanged;
 
-        _schedulerTimer = new System.Threading.Timer(OnSchedulerTick, null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(20));
+        if (enableTimers)
+        {
+            SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+
+            ArmStartupDelayTimerIfEnabled();
+            _schedulerTimer = new System.Threading.Timer(OnSchedulerTick, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20));
+        }
+        else
+        {
+            _schedulerTimer = new System.Threading.Timer(_ => { }, null, Timeout.Infinite, Timeout.Infinite);
+        }
     }
 
-    public static bool ShouldRunAutoUpdate(AppSettings settings, DateTime now)
+    public static string BuildScheduleTriggerKey(AppSettings settings, DateTime date)
+        => $"{date:yyyy-MM-dd}_{settings.FormattedScheduleTime}_{settings.Region}";
+
+    /// <summary>
+    /// Evaluates whether the daily scheduled wallpaper change should trigger at `now`.
+    /// When triggered, the coordinator always fetches the latest wallpaper from Bing right before changing.
+    /// </summary>
+    public static bool ShouldRunScheduledUpdate(AppSettings settings, DateTime now)
     {
-        var today = now.ToString("yyyy-MM-dd");
+        if (!settings.DailyScheduleEnabled)
+            return false;
 
-        if (string.IsNullOrWhiteSpace(settings.LastAutoUpdateDate))
+        if (now.TimeOfDay < settings.ScheduledTime)
+            return false;
+
+        var expectedKey = BuildScheduleTriggerKey(settings, now);
+        return !string.Equals(settings.LastScheduledTriggerKey, expectedKey, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void ArmStartupDelayTimerIfEnabled()
+    {
+        _startupDelayTimer?.Dispose();
+        _startupDelayTimer = null;
+
+        if (!CurrentSettings.StartupDelayFetchEnabled)
+            return;
+
+        int minutes = Math.Clamp(CurrentSettings.StartupDelayMinutes, 1, 1440);
+        LoggerService.Info($"Armed startup delay fetch timer: {minutes} minute(s) after launch");
+        _startupDelayTimer = new System.Threading.Timer(
+            async _ => await RunStartupDelayFetchAsync().ConfigureAwait(false),
+            null,
+            TimeSpan.FromMinutes(minutes),
+            Timeout.InfiniteTimeSpan);
+    }
+
+    private async Task RunStartupDelayFetchAsync()
+    {
+        if (_disposed || !CurrentSettings.StartupDelayFetchEnabled)
+            return;
+
+        LoggerService.Info($"Startup delay ({CurrentSettings.StartupDelayMinutes} min) elapsed -> fetching latest wallpaper");
+        var result = await TriggerDailyUpdateAsync(UpdateTriggerSource.StartupDelay).ConfigureAwait(false);
+        if (result is null && !_disposed && CurrentSettings.StartupDelayFetchEnabled)
         {
-            return true;
+            // Network wasn't ready yet -> retry once after 60 seconds
+            _startupDelayTimer?.Dispose();
+            _startupDelayTimer = new System.Threading.Timer(
+                async _ => await TriggerDailyUpdateAsync(UpdateTriggerSource.StartupDelay).ConfigureAwait(false),
+                null,
+                TimeSpan.FromSeconds(60),
+                Timeout.InfiniteTimeSpan);
         }
+    }
 
-        if (now.TimeOfDay >= settings.ScheduledTime)
+    private void OnUiLanguageChanged(string newLanguageCode)
+    {
+        // Re-emit last status in the newly selected UI language immediately so no previous-language status remains
+        NotifyStatusLocalized(_lastStatusKey, _isBusyState, _lastStatusArgs);
+    }
+
+    public async Task<WallpaperMetadata?> RefreshDisplayedMetadataLanguageAsync(
+        WallpaperMetadata? currentDisplayed,
+        string targetUiLanguage,
+        CancellationToken cancellationToken = default)
+    {
+        if (currentDisplayed is null)
+            return null;
+
+        try
         {
-            bool updatedTodayForSameRegion =
-                string.Equals(settings.LastAutoUpdateDate, today, StringComparison.Ordinal) &&
-                settings.LastAutoUpdateAfterSchedule &&
-                string.Equals(settings.LastAutoUpdateRegion, settings.Region, StringComparison.OrdinalIgnoreCase);
+            var clone = new WallpaperMetadata
+            {
+                Id = currentDisplayed.Id,
+                Date = currentDisplayed.Date,
+                Title = currentDisplayed.Title,
+                Copyright = currentDisplayed.Copyright,
+                CopyrightLink = currentDisplayed.CopyrightLink,
+                Region = currentDisplayed.Region,
+                UrlBase = currentDisplayed.UrlBase,
+                Url1080P = currentDisplayed.Url1080P,
+                Url4K = currentDisplayed.Url4K,
+                LocalPath1080P = currentDisplayed.LocalPath1080P,
+                LocalPath4K = currentDisplayed.LocalPath4K,
+                FetchedAt = currentDisplayed.FetchedAt
+            };
 
-            return !updatedTodayForSameRegion;
+            await _bingApiService.LocalizeMetadataCaptionsAsync([clone], targetUiLanguage, cancellationToken).ConfigureAwait(false);
+            _historyService.Upsert(clone);
+
+            if (_lastStatusKey == "Loc_StatusUpdatedFmt" && _lastStatusArgs.Length >= 2)
+            {
+                NotifyStatusLocalized("Loc_StatusUpdatedFmt", false, clone.DisplayTitle, _lastStatusArgs[1]);
+            }
+
+            return clone;
         }
-
-        return false;
+        catch (Exception ex)
+        {
+            LoggerService.Warn($"Metadata caption localization refresh skipped: {ex.Message}");
+            return currentDisplayed;
+        }
     }
 
     public void SaveAppearancePreference(string languageCode, AppThemeMode theme)
@@ -71,17 +175,32 @@ public sealed class WallpaperCoordinatorService : IDisposable
 
     public void UpdateSettings(AppSettings updated)
     {
+        bool startupRuleChanged =
+            updated.StartupDelayFetchEnabled != CurrentSettings.StartupDelayFetchEnabled ||
+            updated.StartupDelayMinutes != CurrentSettings.StartupDelayMinutes;
+
         updated.Normalize();
         CurrentSettings = updated;
         _settingsService.Save(CurrentSettings);
         AutoStartService.SyncAutoStart(CurrentSettings.AutoStartWithWindows);
 
+        if (startupRuleChanged)
+        {
+            ArmStartupDelayTimerIfEnabled();
+        }
+
         _nextAllowedAutoRetry = DateTime.MinValue;
         _ = CheckAndRunScheduledUpdateAsync();
     }
 
-    public async Task<WallpaperMetadata?> TriggerDailyUpdateAsync(bool isManual, CancellationToken cancellationToken = default)
+    public Task<WallpaperMetadata?> TriggerDailyUpdateAsync(bool isManual, CancellationToken cancellationToken = default)
+        => TriggerDailyUpdateAsync(isManual ? UpdateTriggerSource.Manual : UpdateTriggerSource.DailySchedule, cancellationToken);
+
+    public async Task<WallpaperMetadata?> TriggerDailyUpdateAsync(
+        UpdateTriggerSource source,
+        CancellationToken cancellationToken = default)
     {
+        bool isManual = source == UpdateTriggerSource.Manual;
         if (!await _updateGate.WaitAsync(isManual ? TimeSpan.FromSeconds(5) : TimeSpan.Zero, cancellationToken).ConfigureAwait(false))
         {
             return null;
@@ -90,10 +209,15 @@ public sealed class WallpaperCoordinatorService : IDisposable
         try
         {
             var settings = CurrentSettings.Clone();
-            NotifyStatus(LocalizationService.Format("Loc_StatusFetchingFmt", settings.Region), true);
+            NotifyStatusLocalized("Loc_StatusFetchingFmt", true, settings.Region);
 
-            var metadata = await _bingApiService.FetchTodayMetadataAsync(settings.Region, cancellationToken).ConfigureAwait(false);
-            NotifyStatus(LocalizationService.Format("Loc_StatusDownloadingFmt", metadata.DisplayTitle), true);
+            // Always fetch the latest metadata from Bing right before changing wallpaper
+            var metadata = await _bingApiService.FetchTodayMetadataAsync(
+                settings.Region,
+                settings.Language,
+                cancellationToken).ConfigureAwait(false);
+
+            NotifyStatusLocalized("Loc_StatusDownloadingFmt", true, metadata.DisplayTitle);
 
             await _bingApiService.DownloadWallpapersAsync(metadata, settings, forceRedownload: false, cancellationToken).ConfigureAwait(false);
 
@@ -105,25 +229,19 @@ public sealed class WallpaperCoordinatorService : IDisposable
 
             WallpaperNativeService.SetDesktopWallpaper(preferredPath);
 
-            if (settings.SyncLockScreen)
-            {
-                await WallpaperNativeService.SetLockScreenWallpaperAsync(preferredPath, cancellationToken).ConfigureAwait(false);
-            }
-
             var now = DateTime.Now;
             CurrentSettings.CurrentWallpaperPath = preferredPath;
             CurrentSettings.LastAutoUpdateDate = now.ToString("yyyy-MM-dd");
             CurrentSettings.LastAutoUpdateRegion = settings.Region;
-            if (now.TimeOfDay >= CurrentSettings.ScheduledTime)
+
+            if (source == UpdateTriggerSource.DailySchedule ||
+                (settings.DailyScheduleEnabled && now.TimeOfDay >= CurrentSettings.ScheduledTime))
             {
                 CurrentSettings.LastAutoUpdateAfterSchedule = true;
+                CurrentSettings.LastScheduledTriggerKey = BuildScheduleTriggerKey(CurrentSettings, now);
             }
-            else if (!string.Equals(CurrentSettings.LastAutoUpdateDate, settings.LastAutoUpdateDate, StringComparison.Ordinal))
-            {
-                CurrentSettings.LastAutoUpdateAfterSchedule = false;
-            }
-            _settingsService.Save(CurrentSettings);
 
+            _settingsService.Save(CurrentSettings);
             _historyService.Upsert(metadata);
 
             if (CurrentSettings.AutoCleanupEnabled)
@@ -131,19 +249,19 @@ public sealed class WallpaperCoordinatorService : IDisposable
                 var cleanup = CleanupService.RunCleanup(CurrentSettings);
                 if (cleanup.DeletedFilesCount > 0)
                 {
-                    LoggerService.Info($"自动清理完成：共删除 {cleanup.DeletedFilesCount} 张过期壁纸");
+                    LoggerService.Info($"Auto-cleanup deleted {cleanup.DeletedFilesCount} expired wallpaper(s)");
                 }
             }
 
             var resInfo = metadata.Has4KFile && preferredPath == metadata.LocalPath4K ? "4K UHD" : "1080P";
-            NotifyStatus(LocalizationService.Format("Loc_StatusUpdatedFmt", metadata.DisplayTitle, resInfo), false);
+            NotifyStatusLocalized("Loc_StatusUpdatedFmt", false, metadata.DisplayTitle, resInfo);
             WallpaperUpdated?.Invoke(metadata);
             return metadata;
         }
         catch (Exception ex)
         {
-            LoggerService.Error("更新每日壁纸失败", ex);
-            NotifyStatus(LocalizationService.Format("Loc_StatusFailedFmt", ex.Message), false);
+            LoggerService.Error("Failed to update daily wallpaper", ex);
+            NotifyStatusLocalized("Loc_StatusFailedFmt", false, ex.Message);
             if (isManual)
             {
                 throw;
@@ -173,6 +291,7 @@ public sealed class WallpaperCoordinatorService : IDisposable
                 effectiveSettings.Region,
                 count: pastDaysCount,
                 includeToday: false,
+                uiLanguage: effectiveSettings.Language,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
 
             int total = items.Count;
@@ -183,14 +302,14 @@ public sealed class WallpaperCoordinatorService : IDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 var item = items[i];
                 progress?.Report((i + 1, total));
-                NotifyStatus(LocalizationService.Format("Loc_DownloadingPastFmt", i + 1, total), true);
+                NotifyStatusLocalized("Loc_DownloadingPastFmt", true, i + 1, total);
 
                 await _bingApiService.DownloadWallpapersAsync(item, effectiveSettings, forceRedownload: false, cancellationToken).ConfigureAwait(false);
                 _historyService.Upsert(item);
                 downloaded++;
             }
 
-            NotifyStatus(LocalizationService.Format("Loc_DownloadPastDoneFmt", downloaded), false);
+            NotifyStatusLocalized("Loc_DownloadPastDoneFmt", false, downloaded);
             return downloaded;
         }
         finally
@@ -199,7 +318,7 @@ public sealed class WallpaperCoordinatorService : IDisposable
         }
     }
 
-    public async Task ApplyExistingWallpaperAsync(WallpaperMetadata item, bool? prefer4K = null, bool alsoLockScreen = false)
+    public Task ApplyExistingWallpaperAsync(WallpaperMetadata item, bool? prefer4K = null)
     {
         string? target;
         if (prefer4K == true && item.Has4KFile)
@@ -215,15 +334,12 @@ public sealed class WallpaperCoordinatorService : IDisposable
         }
 
         WallpaperNativeService.SetDesktopWallpaper(target);
-        if (alsoLockScreen || CurrentSettings.SyncLockScreen)
-        {
-            await WallpaperNativeService.SetLockScreenWallpaperAsync(target).ConfigureAwait(false);
-        }
 
         CurrentSettings.CurrentWallpaperPath = target;
         _settingsService.Save(CurrentSettings);
-        NotifyStatus(LocalizationService.Format("Loc_StatusSwitchedFmt", item.DisplayTitle), false);
+        NotifyStatusLocalized("Loc_StatusSwitchedFmt", false, item.DisplayTitle);
         WallpaperUpdated?.Invoke(item);
+        return Task.CompletedTask;
     }
 
     private void OnSchedulerTick(object? state)
@@ -235,7 +351,7 @@ public sealed class WallpaperCoordinatorService : IDisposable
     {
         if (e.Mode == PowerModes.Resume)
         {
-            LoggerService.Info("检测到系统从睡眠/休眠唤醒，检查今日壁纸更新状态...");
+            LoggerService.Info("System resumed from sleep -> checking scheduled wallpaper update");
             _nextAllowedAutoRetry = DateTime.MinValue;
             _ = Task.Delay(TimeSpan.FromSeconds(4)).ContinueWith(_ => CheckAndRunScheduledUpdateAsync());
         }
@@ -245,7 +361,7 @@ public sealed class WallpaperCoordinatorService : IDisposable
     {
         if (e.IsAvailable)
         {
-            LoggerService.Info("检测到网络连接恢复，检查今日壁纸更新状态...");
+            LoggerService.Info("Network connection restored -> checking scheduled wallpaper update");
             _nextAllowedAutoRetry = DateTime.MinValue;
             _ = Task.Delay(TimeSpan.FromSeconds(3)).ContinueWith(_ => CheckAndRunScheduledUpdateAsync());
         }
@@ -260,15 +376,23 @@ public sealed class WallpaperCoordinatorService : IDisposable
         if (now < _nextAllowedAutoRetry)
             return;
 
-        if (ShouldRunAutoUpdate(CurrentSettings, now))
+        if (ShouldRunScheduledUpdate(CurrentSettings, now))
         {
-            LoggerService.Info($"触发每日定时/补更任务 (当前时间 {now:HH:mm:ss}, 设定时间 {CurrentSettings.FormattedScheduleTime})");
-            await TriggerDailyUpdateAsync(isManual: false).ConfigureAwait(false);
+            LoggerService.Info($"Triggering scheduled daily update (now {now:HH:mm:ss}, target {CurrentSettings.FormattedScheduleTime})");
+            await TriggerDailyUpdateAsync(UpdateTriggerSource.DailySchedule).ConfigureAwait(false);
         }
     }
 
-    private void NotifyStatus(string text, bool isBusy)
+    private void NotifyStatusLocalized(string resourceKey, bool isBusy, params object[] args)
     {
+        _lastStatusKey = resourceKey;
+        _lastStatusArgs = args;
+        _isBusyState = isBusy;
+
+        var text = args.Length > 0
+            ? LocalizationService.Format(resourceKey, args)
+            : LocalizationService.Get(resourceKey);
+
         try
         {
             StatusChanged?.Invoke(text, isBusy);
@@ -284,8 +408,10 @@ public sealed class WallpaperCoordinatorService : IDisposable
             return;
 
         _disposed = true;
+        LocalizationService.LanguageChanged -= OnUiLanguageChanged;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+        _startupDelayTimer?.Dispose();
         _schedulerTimer.Dispose();
         _updateGate.Dispose();
         _bingApiService.Dispose();

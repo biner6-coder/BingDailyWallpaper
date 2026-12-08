@@ -49,7 +49,7 @@ public partial class MainWindow : Window
 
         _coordinator.WallpaperUpdated += OnWallpaperUpdated;
         _coordinator.StatusChanged += OnCoordinatorStatusChanged;
-        LocalizationService.LanguageChanged += _ => Dispatcher.BeginInvoke(OnLanguageSwitched);
+        LocalizationService.LanguageChanged += lang => Dispatcher.BeginInvoke(() => OnLanguageSwitchedAsync(lang));
 
         RefreshHistoryAndInitialPreview();
     }
@@ -57,17 +57,6 @@ public partial class MainWindow : Window
     private void PopulateComboBoxes()
     {
         LanguageComboBox.ItemsSource = LanguageOption.Supported;
-
-        for (int h = 0; h < 24; h++)
-        {
-            HourComboBox.Items.Add($"{h:D2}");
-        }
-
-        for (int m = 0; m < 60; m++)
-        {
-            MinuteComboBox.Items.Add($"{m:D2}");
-        }
-
         RegionComboBox.ItemsSource = RegionOption.SupportedRegions;
         RebuildPastDaysComboBox();
     }
@@ -82,8 +71,15 @@ public partial class MainWindow : Window
             new(14, LocalizationService.Get("Loc_PastDays14"))
         };
         PastDaysComboBox.ItemsSource = choices;
-        PastDaysComboBox.DisplayMemberPath = nameof(PastDaysChoice.Label);
         PastDaysComboBox.SelectedItem = choices.FirstOrDefault(c => c.Days == prevDays) ?? choices[1];
+    }
+
+    private void RefreshRegionComboBoxLocalization()
+    {
+        var selected = RegionComboBox.SelectedItem as RegionOption;
+        RegionComboBox.ItemsSource = null;
+        RegionComboBox.ItemsSource = RegionOption.SupportedRegions;
+        RegionComboBox.SelectedItem = selected ?? RegionOption.SupportedRegions[0];
     }
 
     private void LoadSettingsIntoForm(AppSettings s)
@@ -103,6 +99,20 @@ public partial class MainWindow : Window
             _suppressAppearanceEvents = false;
         }
 
+        AutoStartCheckBox.IsChecked = s.AutoStartWithWindows;
+        MinimizeToTrayCheckBox.IsChecked = s.MinimizeToTrayOnClose;
+
+        var matchedRegion = RegionOption.SupportedRegions.FirstOrDefault(r =>
+            r.Code.Equals(s.Region, StringComparison.OrdinalIgnoreCase)) ?? RegionOption.SupportedRegions[0];
+        RegionComboBox.SelectedItem = matchedRegion;
+
+        StartupDelayCheckBox.IsChecked = s.StartupDelayFetchEnabled;
+        StartupDelayMinutesTextBox.Text = s.StartupDelayMinutes.ToString();
+
+        DailyScheduleCheckBox.IsChecked = s.DailyScheduleEnabled;
+        ScheduleHourTextBox.Text = $"{Math.Clamp(s.UpdateHour, 0, 23):D2}";
+        ScheduleMinuteTextBox.Text = $"{Math.Clamp(s.UpdateMinute, 0, 59):D2}";
+
         ModeBothRadio.IsChecked = s.DownloadMode == DownloadResolutionMode.Both;
         Mode1080Radio.IsChecked = s.DownloadMode == DownloadResolutionMode.Only1080P;
         Mode4KRadio.IsChecked = s.DownloadMode == DownloadResolutionMode.Only4K;
@@ -110,32 +120,39 @@ public partial class MainWindow : Window
         Folder1080TextBox.Text = s.Folder1080P;
         Folder4KTextBox.Text = s.Folder4K;
 
-        HourComboBox.SelectedIndex = Math.Clamp(s.UpdateHour, 0, 23);
-        MinuteComboBox.SelectedIndex = Math.Clamp(s.UpdateMinute, 0, 59);
-
-        var matchedRegion = RegionOption.SupportedRegions.FirstOrDefault(r =>
-            r.Code.Equals(s.Region, StringComparison.OrdinalIgnoreCase)) ?? RegionOption.SupportedRegions[0];
-        RegionComboBox.SelectedItem = matchedRegion;
-
         AutoCleanupCheckBox.IsChecked = s.AutoCleanupEnabled;
         RetentionDaysTextBox.Text = s.RetentionDays.ToString();
-
-        AutoStartCheckBox.IsChecked = s.AutoStartWithWindows;
-        MinimizeToTrayCheckBox.IsChecked = s.MinimizeToTrayOnClose;
-        SyncLockScreenCheckBox.IsChecked = s.SyncLockScreen;
     }
 
-    private void OnLanguageSwitched()
+    private async void OnLanguageSwitchedAsync(string newLangCode)
     {
         RebuildPastDaysComboBox();
+        RefreshRegionComboBoxLocalization();
         UpdateLocalizedDynamicStrings();
+
+        if (_currentDisplayedMetadata is not null)
+        {
+            // Immediately refresh DisplayTitle/DisplayCopyright (e.g. Traditional Chinese conversion or localized fallback)
+            DisplayMetadataOnHero(_currentDisplayedMetadata);
+
+            // Asynchronously fetch pure target-language metadata from Bing if script doesn't match (e.g. English UI replacing Chinese caption)
+            var localized = await _coordinator.RefreshDisplayedMetadataLanguageAsync(_currentDisplayedMetadata, newLangCode);
+            if (localized is not null)
+            {
+                DisplayMetadataOnHero(localized);
+            }
+        }
+
         RefreshHistoryAndInitialPreview();
     }
 
     private void UpdateLocalizedDynamicStrings()
     {
         var s = _coordinator.CurrentSettings;
-        SidebarScheduleText.Text = LocalizationService.Format("Loc_SidebarScheduleFmt", s.FormattedScheduleTime, s.Region);
+        SidebarScheduleText.Text = s.DailyScheduleEnabled
+            ? LocalizationService.Format("Loc_SidebarScheduleFmt", s.FormattedScheduleTime, s.Region)
+            : LocalizationService.Format("Loc_SidebarScheduleOffFmt", s.Region);
+
         HistorySummaryText.Text = LocalizationService.Format("Loc_HistorySummaryFmt", _historyItems.Count);
         UpdateNowButton.Content = LocalizationService.Get(_isCoordinatorBusy ? "Loc_BtnUpdating" : "Loc_BtnUpdateNow");
     }
@@ -145,9 +162,9 @@ public partial class MainWindow : Window
         if (_suppressAppearanceEvents || LanguageComboBox.SelectedItem is not LanguageOption selected)
             return;
 
-        LocalizationService.ApplyLanguage(selected.Code);
         var theme = ThemeDarkRadio.IsChecked == true ? AppThemeMode.Dark : AppThemeMode.Light;
         _coordinator.SaveAppearancePreference(selected.Code, theme);
+        LocalizationService.ApplyLanguage(selected.Code);
     }
 
     private void OnThemeRadioChecked(object sender, RoutedEventArgs e)
@@ -188,6 +205,26 @@ public partial class MainWindow : Window
                 (string.Equals(x.LocalPath4K, currentPath, StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(x.LocalPath1080P, currentPath, StringComparison.OrdinalIgnoreCase))) ?? list[0];
             DisplayMetadataOnHero(latest);
+            _ = EnsureHeroLocalizedOnStartupAsync(latest);
+        }
+    }
+
+    private async Task EnsureHeroLocalizedOnStartupAsync(WallpaperMetadata initial)
+    {
+        var uiLang = _coordinator.CurrentSettings.Language;
+        bool needsRefresh =
+            (uiLang.Equals("en-US", StringComparison.OrdinalIgnoreCase) &&
+             (BingApiService.ContainsCjkOrKanaOrHangul(initial.Title) || BingApiService.ContainsCjkOrKanaOrHangul(initial.Copyright))) ||
+            (uiLang.Equals("ko-KR", StringComparison.OrdinalIgnoreCase) &&
+             (ChineseScriptConverter.ContainsChineseCharacters(initial.Title) || ChineseScriptConverter.ContainsChineseCharacters(initial.Copyright)));
+
+        if (needsRefresh)
+        {
+            var updated = await _coordinator.RefreshDisplayedMetadataLanguageAsync(initial, uiLang);
+            if (updated is not null)
+            {
+                await Dispatcher.InvokeAsync(() => DisplayMetadataOnHero(updated));
+            }
         }
     }
 
@@ -207,9 +244,9 @@ public partial class MainWindow : Window
         BadgeRegionText.Text = meta.Region;
 
         TodayTitleText.Text = meta.DisplayTitle;
-        TodayCopyrightText.Text = string.IsNullOrWhiteSpace(meta.Copyright)
+        TodayCopyrightText.Text = string.IsNullOrWhiteSpace(meta.DisplayCopyright)
             ? $"{previewPath}"
-            : meta.Copyright;
+            : meta.DisplayCopyright;
 
         OpenCopyrightLinkButton.Visibility = !string.IsNullOrWhiteSpace(meta.CopyrightLink)
             ? Visibility.Visible
@@ -231,7 +268,6 @@ public partial class MainWindow : Window
         {
             _isCoordinatorBusy = isBusy;
             SidebarStatusText.Text = status;
-            TodaySubHeaderText.Text = status;
             UpdateNowButton.IsEnabled = !isBusy;
             UpdateNowButton.Content = LocalizationService.Get(isBusy ? "Loc_BtnUpdating" : "Loc_BtnUpdateNow");
         });
@@ -360,26 +396,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void OnSetCurrentToLockScreenClick(object sender, RoutedEventArgs e)
-    {
-        var path = _currentDisplayedMetadata?.PreferredLocalPath ?? _coordinator.CurrentSettings.CurrentWallpaperPath;
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-            return;
-
-        ApplyLockScreenNowButton.IsEnabled = false;
-        ApplyLockScreenNowButton.Content = LocalizationService.Get("Loc_BtnSettingLockScreen");
-        try
-        {
-            var ok = await WallpaperNativeService.SetLockScreenWallpaperAsync(path);
-            SidebarStatusText.Text = LocalizationService.Get(ok ? "Loc_StatusLockOk" : "Loc_StatusLockFail");
-        }
-        finally
-        {
-            ApplyLockScreenNowButton.Content = LocalizationService.Get("Loc_BtnSetLockScreen");
-            ApplyLockScreenNowButton.IsEnabled = true;
-        }
-    }
-
     private void OnOpenCopyrightLinkClick(object sender, RoutedEventArgs e)
     {
         var link = _currentDisplayedMetadata?.CopyrightLink;
@@ -419,12 +435,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnResetDefaultFoldersClick(object sender, RoutedEventArgs e)
-    {
-        Folder1080TextBox.Text = AppSettings.GetDefaultFolder1080P();
-        Folder4KTextBox.Text = AppSettings.GetDefaultFolder4K();
-    }
-
     private string? PickFolder(string title, string currentPath)
     {
         var dlg = new OpenFolderDialog
@@ -441,7 +451,7 @@ public partial class MainWindow : Window
         return dlg.ShowDialog(this) == true ? dlg.FolderName : null;
     }
 
-    private void OnRetentionDaysPreviewTextInput(object sender, TextCompositionEventArgs e)
+    private void OnNumericPreviewTextInput(object sender, TextCompositionEventArgs e)
     {
         e.Handled = !Regex.IsMatch(e.Text, "^[0-9]+$");
     }
@@ -484,6 +494,41 @@ public partial class MainWindow : Window
             return null;
         }
 
+        int startupDelayMin = _coordinator.CurrentSettings.StartupDelayMinutes;
+        if (StartupDelayCheckBox.IsChecked == true)
+        {
+            if (!int.TryParse(StartupDelayMinutesTextBox.Text.Trim(), out startupDelayMin) || startupDelayMin < 1 || startupDelayMin > 1440)
+            {
+                if (showErrorMessages)
+                    System.Windows.MessageBox.Show(this, LocalizationService.Get("Loc_ValidationStartupMin"), AppInfo.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return null;
+            }
+        }
+        else if (int.TryParse(StartupDelayMinutesTextBox.Text.Trim(), out int parsedStartupInactive) && parsedStartupInactive >= 1)
+        {
+            startupDelayMin = Math.Clamp(parsedStartupInactive, 1, 1440);
+        }
+
+        int scheduleHour = _coordinator.CurrentSettings.UpdateHour;
+        int scheduleMin = _coordinator.CurrentSettings.UpdateMinute;
+        if (DailyScheduleCheckBox.IsChecked == true)
+        {
+            if (!int.TryParse(ScheduleHourTextBox.Text.Trim(), out scheduleHour) || scheduleHour < 0 || scheduleHour > 23 ||
+                !int.TryParse(ScheduleMinuteTextBox.Text.Trim(), out scheduleMin) || scheduleMin < 0 || scheduleMin > 59)
+            {
+                if (showErrorMessages)
+                    System.Windows.MessageBox.Show(this, LocalizationService.Get("Loc_ValidationScheduleTime"), AppInfo.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return null;
+            }
+        }
+        else
+        {
+            if (int.TryParse(ScheduleHourTextBox.Text.Trim(), out int hInactive) && hInactive is >= 0 and <= 23)
+                scheduleHour = hInactive;
+            if (int.TryParse(ScheduleMinuteTextBox.Text.Trim(), out int mInactive) && mInactive is >= 0 and <= 59)
+                scheduleMin = mInactive;
+        }
+
         int retentionDays = _coordinator.CurrentSettings.RetentionDays;
         if (AutoCleanupCheckBox.IsChecked == true)
         {
@@ -514,20 +559,24 @@ public partial class MainWindow : Window
         var updated = _coordinator.CurrentSettings.Clone();
         updated.Language = (LanguageComboBox.SelectedItem as LanguageOption)?.Code ?? updated.Language;
         updated.Theme = ThemeDarkRadio.IsChecked == true ? AppThemeMode.Dark : AppThemeMode.Light;
+        updated.AutoStartWithWindows = AutoStartCheckBox.IsChecked == true;
+        updated.MinimizeToTrayOnClose = MinimizeToTrayCheckBox.IsChecked == true;
+
+        updated.Region = (RegionComboBox.SelectedItem as RegionOption)?.Code ?? "zh-CN";
+        updated.StartupDelayFetchEnabled = StartupDelayCheckBox.IsChecked == true;
+        updated.StartupDelayMinutes = startupDelayMin;
+        updated.DailyScheduleEnabled = DailyScheduleCheckBox.IsChecked == true;
+        updated.UpdateHour = scheduleHour;
+        updated.UpdateMinute = scheduleMin;
+
         updated.DownloadMode = Mode1080Radio.IsChecked == true
             ? DownloadResolutionMode.Only1080P
             : (Mode4KRadio.IsChecked == true ? DownloadResolutionMode.Only4K : DownloadResolutionMode.Both);
 
         updated.Folder1080P = Path.GetFullPath(folder1080);
         updated.Folder4K = Path.GetFullPath(folder4K);
-        updated.UpdateHour = Math.Clamp(HourComboBox.SelectedIndex, 0, 23);
-        updated.UpdateMinute = Math.Clamp(MinuteComboBox.SelectedIndex, 0, 59);
-        updated.Region = (RegionComboBox.SelectedItem as RegionOption)?.Code ?? "zh-CN";
         updated.AutoCleanupEnabled = AutoCleanupCheckBox.IsChecked == true;
         updated.RetentionDays = retentionDays;
-        updated.AutoStartWithWindows = AutoStartCheckBox.IsChecked == true;
-        updated.MinimizeToTrayOnClose = MinimizeToTrayCheckBox.IsChecked == true;
-        updated.SyncLockScreen = SyncLockScreenCheckBox.IsChecked == true;
         return updated;
     }
 
@@ -565,19 +614,6 @@ public partial class MainWindow : Window
         {
             System.Windows.MessageBox.Show(this, ex.Message, AppInfo.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-    }
-
-    private async void OnHistorySetLockScreenClick(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.Tag is not HistoryCardViewModel vm)
-            return;
-
-        var path = vm.Metadata.PreferredLocalPath;
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-            return;
-
-        var ok = await WallpaperNativeService.SetLockScreenWallpaperAsync(path);
-        SidebarStatusText.Text = LocalizationService.Get(ok ? "Loc_StatusLockOk" : "Loc_StatusLockFail");
     }
 
     private void OnHistoryOpenFileLocationClick(object sender, RoutedEventArgs e)

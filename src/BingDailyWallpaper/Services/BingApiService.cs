@@ -23,6 +23,8 @@ public sealed class BingApiService : IDisposable
             {
                 AutomaticDecompression = System.Net.DecompressionMethods.All,
                 AllowAutoRedirect = true,
+                // Disable shared cookie container so cn.bing.com never forces zh-CN cookies onto en-US / ja-JP / ko-KR requests
+                UseCookies = false,
                 ConnectTimeout = TimeSpan.FromSeconds(15)
             };
             _httpClient = new HttpClient(handler)
@@ -34,32 +36,31 @@ public sealed class BingApiService : IDisposable
         }
     }
 
-    public async Task<WallpaperMetadata> FetchTodayMetadataAsync(string region, CancellationToken cancellationToken = default)
+    public async Task<WallpaperMetadata> FetchTodayMetadataAsync(
+        string region,
+        string? uiLanguage = null,
+        CancellationToken cancellationToken = default)
     {
-        var list = await FetchRecentMetadataListAsync(region, count: 1, includeToday: true, cancellationToken).ConfigureAwait(false);
+        var list = await FetchRecentMetadataListAsync(region, count: 1, includeToday: true, uiLanguage, cancellationToken).ConfigureAwait(false);
         if (list.Count > 0)
             return list[0];
 
-        throw new InvalidOperationException($"无法从微软必应获取每日壁纸元数据 ({region})。");
+        throw new InvalidOperationException($"Failed to fetch Bing daily wallpaper metadata ({region}).");
     }
 
-    /// <summary>
-    /// Fetches past N days of Bing wallpapers (up to ~14 days supported by Bing's official archive API via idx=0&amp;n=8 and idx=7&amp;n=8).
-    /// </summary>
     public async Task<List<WallpaperMetadata>> FetchRecentMetadataListAsync(
         string region,
         int count,
         bool includeToday = false,
+        string? uiLanguage = null,
         CancellationToken cancellationToken = default)
     {
         var normalizedRegion = string.IsNullOrWhiteSpace(region) ? "zh-CN" : region.Trim();
         int desiredTotal = Math.Clamp(count + (includeToday ? 0 : 1), 1, 16);
 
-        // Page 1: idx=0, n=8 (covers today + past 7 days)
         int firstBatchN = Math.Min(8, desiredTotal);
         var collected = await FetchArchiveBatchAsync(normalizedRegion, idx: 0, n: firstBatchN, cancellationToken).ConfigureAwait(false);
 
-        // Page 2: idx=7, n=8 (covers days 7..14 ago when user requests > 7 past days)
         if (desiredTotal > 8)
         {
             try
@@ -75,18 +76,209 @@ public sealed class BingApiService : IDisposable
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                LoggerService.Warn($"获取第二页往期必应壁纸时部分跳过: {ex.Message}");
+                LoggerService.Warn($"Second archive page skipped: {ex.Message}");
             }
         }
 
         IEnumerable<WallpaperMetadata> filtered = collected;
         if (!includeToday && collected.Count > 1)
         {
-            // Skip index 0 (today) when user specifically asks for "previous days", unless only 1 item returned
             filtered = collected.Skip(1);
         }
 
-        return filtered.Take(Math.Max(1, count)).ToList();
+        var result = filtered.Take(Math.Max(1, count)).ToList();
+
+        // Ensure caption language matches UI language when needed (e.g. English UI with zh-CN region or vice versa)
+        if (!string.IsNullOrWhiteSpace(uiLanguage) && result.Count > 0)
+        {
+            await LocalizeMetadataCaptionsAsync(result, uiLanguage!, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Ensures wallpaper Title and Copyright match the target UI language without mixed Chinese/non-target text.
+    /// </summary>
+    public async Task LocalizeMetadataCaptionsAsync(
+        IList<WallpaperMetadata> items,
+        string uiLanguage,
+        CancellationToken cancellationToken = default)
+    {
+        if (items.Count == 0 || string.IsNullOrWhiteSpace(uiLanguage))
+            return;
+
+        // Traditional Chinese: convert any Simplified Chinese captions via Windows native LCMapStringEx
+        if (uiLanguage.Equals("zh-TW", StringComparison.OrdinalIgnoreCase))
+        {
+            bool anyNeedsChinese = items.Any(x => !ChineseScriptConverter.ContainsChineseCharacters(x.Title) &&
+                                                  !ChineseScriptConverter.ContainsChineseCharacters(x.Copyright));
+            if (anyNeedsChinese)
+            {
+                await TryMatchCaptionsFromMarketsAsync(items, ["zh-CN"], cancellationToken).ConfigureAwait(false);
+            }
+
+            foreach (var item in items)
+            {
+                item.Title = ChineseScriptConverter.ToTraditional(item.Title);
+                item.Copyright = ChineseScriptConverter.ToTraditional(item.Copyright);
+            }
+            return;
+        }
+
+        // Simplified Chinese: if caption has no Chinese (e.g. fetched from en-US earlier), try matching zh-CN caption for same photo
+        if (uiLanguage.Equals("zh-CN", StringComparison.OrdinalIgnoreCase))
+        {
+            if (items.Any(x => !ChineseScriptConverter.ContainsChineseCharacters(x.Title)))
+            {
+                await TryMatchCaptionsFromMarketsAsync(items, ["zh-CN"], cancellationToken).ConfigureAwait(false);
+            }
+            return;
+        }
+
+        // English (en-US): ensure pure English (no CJK characters)
+        if (uiLanguage.Equals("en-US", StringComparison.OrdinalIgnoreCase))
+        {
+            if (items.Any(x => ContainsCjkOrKanaOrHangul(x.Title) || ContainsCjkOrKanaOrHangul(x.Copyright)))
+            {
+                await TryMatchCaptionsFromMarketsAsync(items, ["en-US", "en-GB", "en-CA", "en-WW"], cancellationToken).ConfigureAwait(false);
+            }
+
+            // If a region-exclusive photo has no matching asset in international English feeds, replace CJK title with clean English asset title
+            foreach (var item in items)
+            {
+                if (ContainsCjkOrKanaOrHangul(item.Title) || ContainsCjkOrKanaOrHangul(item.Copyright))
+                {
+                    ApplyCleanAsciiFallback(item);
+                }
+            }
+            return;
+        }
+
+        // Japanese (ja-JP): match ja-JP feed first, fallback to clean English if photo not in ja-JP
+        if (uiLanguage.Equals("ja-JP", StringComparison.OrdinalIgnoreCase))
+        {
+            if (items.Any(x => !string.Equals(x.Region, "ja-JP", StringComparison.OrdinalIgnoreCase)))
+            {
+                await TryMatchCaptionsFromMarketsAsync(items, ["ja-JP", "en-US", "en-GB"], cancellationToken).ConfigureAwait(false);
+            }
+            return;
+        }
+
+        // Korean (ko-KR): Bing's official ko-KR feed uses international English ROW captions; ensure no Chinese characters leak in
+        if (uiLanguage.Equals("ko-KR", StringComparison.OrdinalIgnoreCase))
+        {
+            if (items.Any(x => ChineseScriptConverter.ContainsChineseCharacters(x.Title) ||
+                               ChineseScriptConverter.ContainsChineseCharacters(x.Copyright)))
+            {
+                await TryMatchCaptionsFromMarketsAsync(items, ["ko-KR", "en-US", "en-GB"], cancellationToken).ConfigureAwait(false);
+                foreach (var item in items)
+                {
+                    if (ChineseScriptConverter.ContainsChineseCharacters(item.Title) ||
+                        ChineseScriptConverter.ContainsChineseCharacters(item.Copyright))
+                    {
+                        ApplyCleanAsciiFallback(item);
+                    }
+                }
+            }
+        }
+    }
+
+    private async Task TryMatchCaptionsFromMarketsAsync(
+        IList<WallpaperMetadata> items,
+        string[] candidateMarkets,
+        CancellationToken cancellationToken)
+    {
+        foreach (var market in candidateMarkets)
+        {
+            try
+            {
+                var feed = await FetchArchiveBatchAsync(market, idx: 0, n: 8, cancellationToken).ConfigureAwait(false);
+                foreach (var target in items)
+                {
+                    var key = target.ExtractAssetKey();
+                    WallpaperMetadata? matched = null;
+
+                    if (!string.IsNullOrWhiteSpace(key))
+                    {
+                        matched = feed.FirstOrDefault(f =>
+                            string.Equals(f.ExtractAssetKey(), key, StringComparison.OrdinalIgnoreCase));
+                    }
+
+                    if (matched is not null)
+                    {
+                        target.Title = matched.Title;
+                        target.Copyright = matched.Copyright;
+                        if (!string.IsNullOrWhiteSpace(matched.CopyrightLink))
+                        {
+                            target.CopyrightLink = matched.CopyrightLink;
+                        }
+                    }
+                }
+
+                // Stop searching once all items match the target script cleanly
+                bool allMatched = market.StartsWith("en", StringComparison.OrdinalIgnoreCase)
+                    ? items.All(x => !ContainsCjkOrKanaOrHangul(x.Title) && !ContainsCjkOrKanaOrHangul(x.Copyright))
+                    : true;
+                if (allMatched)
+                    break;
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static void ApplyCleanAsciiFallback(WallpaperMetadata item)
+    {
+        var key = item.ExtractAssetKey(); // e.g. "OHR.SnowyPeaks"
+        string readableKey = "Bing Daily Wallpaper";
+        if (!string.IsNullOrWhiteSpace(key) && key.StartsWith("OHR.", StringComparison.OrdinalIgnoreCase))
+        {
+            var rawName = key["OHR.".Length..];
+            var sb = new StringBuilder();
+            for (int i = 0; i < rawName.Length; i++)
+            {
+                char c = rawName[i];
+                if (i > 0 && char.IsUpper(c) && !char.IsUpper(rawName[i - 1]))
+                    sb.Append(' ');
+                sb.Append(c);
+            }
+            readableKey = sb.ToString().Trim();
+        }
+
+        item.Title = readableKey;
+
+        // Preserve © Photographer/Agency portion in parentheses if ASCII
+        var copy = item.Copyright;
+        int copySignIdx = copy.IndexOf('©');
+        if (copySignIdx >= 0)
+        {
+            var credit = copy[copySignIdx..].TrimEnd(')', '）', ' ');
+            item.Copyright = $"{readableKey} ({credit})";
+        }
+        else
+        {
+            item.Copyright = $"{readableKey} (© Microsoft Bing)";
+        }
+    }
+
+    public static bool ContainsCjkOrKanaOrHangul(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        foreach (var ch in text)
+        {
+            // CJK Unified Ideographs, Hiragana, Katakana, Hangul, CJK Fullwidth punctuation
+            if ((ch >= '\u3000' && ch <= '\u9FFF') ||
+                (ch >= '\uAC00' && ch <= '\uD7AF') ||
+                (ch >= '\uFF01' && ch <= '\uFF60'))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private async Task<List<WallpaperMetadata>> FetchArchiveBatchAsync(
@@ -102,8 +294,9 @@ public sealed class BingApiService : IDisposable
         {
             try
             {
-                LoggerService.Info($"正在请求必应壁纸接口 ({region}, idx={idx}, n={n}): {apiUrl}");
-                using var response = await _httpClient.GetAsync(apiUrl, cancellationToken).ConfigureAwait(false);
+                LoggerService.Info($"Requesting Bing archive ({region}, idx={idx}, n={n}): {apiUrl}");
+                using var req = CreateLocalizedRequest(apiUrl, region);
+                using var response = await _httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
 
                 var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -116,11 +309,21 @@ public sealed class BingApiService : IDisposable
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 lastException = ex;
-                LoggerService.Warn($"必应节点 {host} 请求失败，尝试备用节点: {ex.Message}");
+                LoggerService.Warn($"Bing endpoint {host} failed, trying fallback: {ex.Message}");
             }
         }
 
-        throw new InvalidOperationException($"无法从微软必应获取壁纸列表 ({region})。", lastException);
+        throw new InvalidOperationException($"Unable to reach Microsoft Bing wallpaper service ({region}).", lastException);
+    }
+
+    private static HttpRequestMessage CreateLocalizedRequest(string apiUrl, string region)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, apiUrl);
+        var cleanMkt = string.IsNullOrWhiteSpace(region) ? "zh-CN" : region.Trim();
+        var acceptLang = cleanMkt.Equals("en-WW", StringComparison.OrdinalIgnoreCase) ? "en-US,en;q=0.9" : $"{cleanMkt},en;q=0.8";
+        req.Headers.TryAddWithoutValidation("Accept-Language", acceptLang);
+        req.Headers.TryAddWithoutValidation("Cookie", $"_EDGE_S=mkt={cleanMkt}&ui={cleanMkt}; _EDGE_V=1");
+        return req;
     }
 
     public static WallpaperMetadata? ParseArchiveJson(string json, string baseHost, string region)
@@ -152,16 +355,15 @@ public sealed class BingApiService : IDisposable
             var endDateRaw = img.TryGetProperty("enddate", out var ed) ? ed.GetString() ?? string.Empty : string.Empty;
             var formattedDate = ParseBingDate(endDateRaw);
 
-            var title = img.TryGetProperty("title", out var t) ? t.GetString() ?? string.Empty : string.Empty;
-            var copyright = img.TryGetProperty("copyright", out var c) ? c.GetString() ?? string.Empty : string.Empty;
-            var copyrightLink = img.TryGetProperty("copyrightlink", out var cl) ? cl.GetString() ?? string.Empty : string.Empty;
+            var title = img.TryGetProperty("title", out var t) ? t.GetString()?.Trim() ?? string.Empty : string.Empty;
+            var copyright = img.TryGetProperty("copyright", out var c) ? c.GetString()?.Trim() ?? string.Empty : string.Empty;
+            var copyrightLink = img.TryGetProperty("copyrightlink", out var cl) ? cl.GetString()?.Trim() ?? string.Empty : string.Empty;
 
-            if (string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(copyright))
+            // Bing's ROW markets (e.g. ko-KR, zh-TW, en-WW) return placeholder "Info" as title; extract actual location title from copyright
+            if ((string.IsNullOrWhiteSpace(title) || title.Equals("Info", StringComparison.OrdinalIgnoreCase)) &&
+                !string.IsNullOrWhiteSpace(copyright))
             {
-                var parenIdx = copyright.IndexOf('(');
-                var fullParenIdx = copyright.IndexOf('（');
-                var cutIdx = parenIdx >= 0 ? parenIdx : fullParenIdx;
-                title = (cutIdx > 0 ? copyright[..cutIdx] : copyright).Trim();
+                title = ExtractHeadlineFromCopyright(copyright);
             }
 
             if (!string.IsNullOrWhiteSpace(copyrightLink) && copyrightLink.StartsWith('/'))
@@ -196,9 +398,9 @@ public sealed class BingApiService : IDisposable
             {
                 Id = $"{formattedDate}_{region}",
                 Date = formattedDate,
-                Title = title.Trim(),
-                Copyright = copyright.Trim(),
-                CopyrightLink = copyrightLink.Trim(),
+                Title = title,
+                Copyright = copyright,
+                CopyrightLink = copyrightLink,
                 Region = region,
                 UrlBase = urlBase,
                 Url1080P = url1080P,
@@ -208,6 +410,25 @@ public sealed class BingApiService : IDisposable
         }
 
         return results;
+    }
+
+    public static string ExtractHeadlineFromCopyright(string copyright)
+    {
+        if (string.IsNullOrWhiteSpace(copyright))
+            return string.Empty;
+
+        var parenIdx = copyright.IndexOf('(');
+        var fullParenIdx = copyright.IndexOf('（');
+        int cutIdx = -1;
+        if (parenIdx > 0 && fullParenIdx > 0)
+            cutIdx = Math.Min(parenIdx, fullParenIdx);
+        else if (parenIdx > 0)
+            cutIdx = parenIdx;
+        else if (fullParenIdx > 0)
+            cutIdx = fullParenIdx;
+
+        var locationPart = (cutIdx > 0 ? copyright[..cutIdx] : copyright).Trim().TrimEnd(',', '，');
+        return locationPart;
     }
 
     public async Task<WallpaperMetadata> DownloadWallpapersAsync(
@@ -231,7 +452,7 @@ public sealed class BingApiService : IDisposable
                     cancellationToken).ConfigureAwait(false);
             }
             metadata.LocalPath1080P = target1080;
-            LoggerService.Info($"1080P 壁纸已就绪: {target1080}");
+            LoggerService.Info($"1080P wallpaper ready: {target1080}");
         }
 
         if (need4K)
@@ -246,7 +467,7 @@ public sealed class BingApiService : IDisposable
                     cancellationToken).ConfigureAwait(false);
             }
             metadata.LocalPath4K = target4K;
-            LoggerService.Info($"4K 壁纸已就绪: {target4K}");
+            LoggerService.Info($"4K wallpaper ready: {target4K}");
         }
 
         return metadata;
@@ -315,7 +536,7 @@ public sealed class BingApiService : IDisposable
                 var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
                 if (!IsValidImageBytes(bytes))
                 {
-                    throw new InvalidDataException($"返回的数据不是有效的图片文件 ({bytes.Length} bytes)。");
+                    throw new InvalidDataException($"Invalid image payload ({bytes.Length} bytes).");
                 }
 
                 var dir = Path.GetDirectoryName(destinationPath);
@@ -332,11 +553,11 @@ public sealed class BingApiService : IDisposable
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 lastError = ex;
-                LoggerService.Warn($"图片下载尝试失败 ({url}): {ex.Message}");
+                LoggerService.Warn($"Image download retry ({url}): {ex.Message}");
             }
         }
 
-        throw new InvalidOperationException($"下载壁纸图片失败: {Path.GetFileName(destinationPath)}", lastError);
+        throw new InvalidOperationException($"Failed to download wallpaper image: {Path.GetFileName(destinationPath)}", lastError);
     }
 
     public static bool IsValidImageBytes(ReadOnlySpan<byte> bytes)
@@ -344,11 +565,9 @@ public sealed class BingApiService : IDisposable
         if (bytes.Length < 4096)
             return false;
 
-        // JPEG magic FF D8 FF
         if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
             return true;
 
-        // PNG magic 89 50 4E 47
         if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
             return true;
 
@@ -398,16 +617,17 @@ public sealed class BingApiService : IDisposable
         {
             return
             [
-                ("https://cn.bing.com", $"https://cn.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160"),
-                ("https://www.bing.com", $"https://www.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160")
+                ("https://cn.bing.com", $"https://cn.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&setmkt={encodedMkt}&setlang={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160"),
+                ("https://www.bing.com", $"https://www.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&setmkt={encodedMkt}&setlang={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160")
             ];
         }
 
+        var enSearchParam = region.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? "&ensearch=1" : string.Empty;
         return
         [
-            ("https://global.bing.com", $"https://global.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&setmkt={encodedMkt}&mkt={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160"),
-            ("https://www.bing.com", $"https://www.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&ensearch=1&uhd=1&uhdwidth=3840&uhdheight=2160"),
-            ("https://cn.bing.com", $"https://cn.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&uhd=1&uhdwidth=3840&uhdheight=2160")
+            ("https://www.bing.com", $"https://www.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&setmkt={encodedMkt}&setlang={encodedMkt}{enSearchParam}&uhd=1&uhdwidth=3840&uhdheight=2160"),
+            ("https://cn.bing.com", $"https://cn.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&setmkt={encodedMkt}&setlang={encodedMkt}{enSearchParam}&uhd=1&uhdwidth=3840&uhdheight=2160"),
+            ("https://global.bing.com", $"https://global.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n={n}&mkt={encodedMkt}&setmkt={encodedMkt}&setlang={encodedMkt}{enSearchParam}&uhd=1&uhdwidth=3840&uhdheight=2160")
         ];
     }
 

@@ -77,7 +77,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 )
 Write-Host "Payload size: $([Math]::Round((Get-Item $payloadZip).Length / 1MB, 2)) MB"
 
-Write-Host "[4/4] Building single-file installer BingDailyWallpaper_v0.2-windows-x64.exe..."
+Write-Host "[4/4] Building single-file installer BingDailyWallpaper_v0.3-windows-x64.exe..."
 dotnet publish "src/BingDailyWallpaper.Setup/BingDailyWallpaper.Setup.csproj" `
     -c Release -r win-x64 --self-contained true --no-restore `
     -p:PublishSingleFile=true `
@@ -86,14 +86,13 @@ dotnet publish "src/BingDailyWallpaper.Setup/BingDailyWallpaper.Setup.csproj" `
     -p:DebugType=none -p:DebugSymbols=false `
     -o $distDir
 
-$installerName = "BingDailyWallpaper_v0.2-windows-x64.exe"
+$installerName = "BingDailyWallpaper_v0.3-windows-x64.exe"
 $builtInstaller = Join-Path $distDir $installerName
 $rootInstaller = Join-Path $root $installerName
 Copy-Item -Force $builtInstaller $rootInstaller
 
-# Remove legacy v0.1 root binary if present
-$oldV01 = Join-Path $root "BingDailyWallpaper_v0.1.exe"
-if (Test-Path $oldV01) { Remove-Item -Force $oldV01 }
+# Remove legacy root binaries if present
+Get-ChildItem -Path $root -Filter "BingDailyWallpaper_v*.exe" | Where-Object { $_.Name -ne $installerName } | Remove-Item -Force
 
 if (Test-Path (Join-Path $root ".build_staging")) {
     Remove-Item -Recurse -Force (Join-Path $root ".build_staging")

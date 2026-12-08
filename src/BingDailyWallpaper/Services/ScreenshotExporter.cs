@@ -28,6 +28,8 @@ public static class ScreenshotExporter
             var demo4K = Path.Combine(tempDir, "Pictures", "4K");
             Directory.CreateDirectory(demo1080);
             Directory.CreateDirectory(demo4K);
+            settings.Folder1080P = demo1080;
+            settings.Folder4K = demo4K;
 
             WallpaperMetadata todayMeta;
             try
@@ -80,7 +82,7 @@ public static class ScreenshotExporter
             histSvc.Upsert(yesterdayMeta);
             histSvc.Upsert(todayMeta);
 
-            using var coordinator = new WallpaperCoordinatorService(settingsSvc, histSvc, new BingApiService());
+            using var coordinator = new WallpaperCoordinatorService(settingsSvc, histSvc, new BingApiService(), enableTimers: false);
             var mainWin = new MainWindow(coordinator, histSvc, () => { })
             {
                 WindowStartupLocation = WindowStartupLocation.Manual,
@@ -88,36 +90,36 @@ public static class ScreenshotExporter
                 Top = -10000,
                 ShowActivated = false,
                 Width = 1060,
-                Height = 720
+                Height = 730
             };
 
             mainWin.Show();
-            mainWin.Measure(new System.Windows.Size(1060, 720));
-            mainWin.Arrange(new Rect(0, 0, 1060, 720));
+            mainWin.Measure(new System.Windows.Size(1060, 730));
+            mainWin.Arrange(new Rect(0, 0, 1060, 730));
             mainWin.UpdateLayout();
 
             PumpDispatcher(650);
-            SaveWindowContentPng(mainWin, Path.Combine(outputDir, "today.png"), 1060, 720);
+            SaveWindowContentPng(mainWin, Path.Combine(outputDir, "today.png"), 1060, 730);
 
             if (mainWin.FindName("NavHistoryRadio") is System.Windows.Controls.RadioButton navHistory)
             {
                 navHistory.IsChecked = true;
                 PumpDispatcher(650);
-                SaveWindowContentPng(mainWin, Path.Combine(outputDir, "history.png"), 1060, 720);
+                SaveWindowContentPng(mainWin, Path.Combine(outputDir, "history.png"), 1060, 730);
             }
 
             if (mainWin.FindName("NavSettingsRadio") is System.Windows.Controls.RadioButton navSettings)
             {
                 navSettings.IsChecked = true;
                 PumpDispatcher(300);
-                SaveWindowContentPng(mainWin, Path.Combine(outputDir, "settings.png"), 1060, 720);
+                SaveWindowContentPng(mainWin, Path.Combine(outputDir, "settings.png"), 1060, 730);
 
                 // Also export Dark Theme screenshot!
                 if (mainWin.FindName("ThemeDarkRadio") is System.Windows.Controls.RadioButton darkRadio)
                 {
                     darkRadio.IsChecked = true;
                     PumpDispatcher(300);
-                    SaveWindowContentPng(mainWin, Path.Combine(outputDir, "dark.png"), 1060, 720);
+                    SaveWindowContentPng(mainWin, Path.Combine(outputDir, "dark.png"), 1060, 730);
                 }
             }
 

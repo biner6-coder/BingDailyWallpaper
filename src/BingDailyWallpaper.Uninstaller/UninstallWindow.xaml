@@ -24,7 +24,7 @@
                    RenderOptions.BitmapScalingMode="HighQuality" />
             <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
                 <TextBlock x:Name="UninstHeaderTitle"
-                           Text="卸载 BingDailyWallpaper v0.2"
+                           Text="卸载 BingDailyWallpaper v0.3"
                            FontSize="17"
                            FontWeight="Bold"
                            Foreground="#111827" />

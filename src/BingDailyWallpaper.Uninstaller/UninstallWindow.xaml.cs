@@ -55,7 +55,7 @@ public partial class UninstallWindow : Window
         {
             case "zh-TW":
                 Title = "解除安裝 BingDailyWallpaper";
-                UninstHeaderTitle.Text = "解除安裝 BingDailyWallpaper v0.2";
+                UninstHeaderTitle.Text = "解除安裝 BingDailyWallpaper v0.3";
                 UninstHeaderSub.Text = "從您的電腦移除 BingDailyWallpaper 程式";
                 MessageText.Text = "確定要解除安裝 BingDailyWallpaper 嗎？您先前下載在圖片目錄中的 1080P / 4K 桌布將完整保留。";
                 RemoveConfigCheckBox.Content = "同時刪除設定檔與快取（仍保留已下載的桌布圖片）";
@@ -64,7 +64,7 @@ public partial class UninstallWindow : Window
                 break;
             case "en-US":
                 Title = "Uninstall BingDailyWallpaper";
-                UninstHeaderTitle.Text = "Uninstall BingDailyWallpaper v0.2";
+                UninstHeaderTitle.Text = "Uninstall BingDailyWallpaper v0.3";
                 UninstHeaderSub.Text = "Remove BingDailyWallpaper from your computer";
                 MessageText.Text = "Are you sure you want to uninstall BingDailyWallpaper? All 1080P / 4K wallpapers already saved in your Pictures folders will be preserved.";
                 RemoveConfigCheckBox.Content = "Also delete app configuration & log cache (keeps downloaded wallpapers)";
@@ -73,7 +73,7 @@ public partial class UninstallWindow : Window
                 break;
             case "ja-JP":
                 Title = "BingDailyWallpaper のアンインストール";
-                UninstHeaderTitle.Text = "BingDailyWallpaper v0.2 のアンインストール";
+                UninstHeaderTitle.Text = "BingDailyWallpaper v0.3 のアンインストール";
                 UninstHeaderSub.Text = "お使いの PC から BingDailyWallpaper を削除します";
                 MessageText.Text = "BingDailyWallpaper をアンインストールしますか？ピクチャフォルダーに保存済みの 1080P / 4K 壁紙画像はそのまま保持されます。";
                 RemoveConfigCheckBox.Content = "設定ファイルとログキャッシュも削除する（保存済みの壁紙は残す）";
@@ -82,7 +82,7 @@ public partial class UninstallWindow : Window
                 break;
             case "ko-KR":
                 Title = "BingDailyWallpaper 제거";
-                UninstHeaderTitle.Text = "BingDailyWallpaper v0.2 제거";
+                UninstHeaderTitle.Text = "BingDailyWallpaper v0.3 제거";
                 UninstHeaderSub.Text = "컴퓨터에서 BingDailyWallpaper 프로그램을 제거합니다";
                 MessageText.Text = "BingDailyWallpaper를 제거하시겠습니까? 사진 폴더에 이미 다운로드한 1080P / 4K 배경화면 이미지는 그대로 유지됩니다.";
                 RemoveConfigCheckBox.Content = "앱 설정 및 로그 캐시도 함께 삭제 (다운로드한 배경화면은 유지)";
@@ -91,7 +91,7 @@ public partial class UninstallWindow : Window
                 break;
             default:
                 Title = "卸载 BingDailyWallpaper";
-                UninstHeaderTitle.Text = "卸载 BingDailyWallpaper v0.2";
+                UninstHeaderTitle.Text = "卸载 BingDailyWallpaper v0.3";
                 UninstHeaderSub.Text = "从您的计算机移除 BingDailyWallpaper 程序";
                 MessageText.Text = "确定要卸载 BingDailyWallpaper 吗？您以前下载保存在照片目录中的 1080P / 4K 壁纸图片将被完整保留。";
                 RemoveConfigCheckBox.Content = "同时删除应用配置文件与日志缓存（仍保留已下载的壁纸图片）";

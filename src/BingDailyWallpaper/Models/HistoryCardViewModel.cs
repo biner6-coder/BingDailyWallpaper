@@ -22,9 +22,9 @@ public sealed class HistoryCardViewModel : INotifyPropertyChanged
 
     public string ResolutionBadge => Metadata.ResolutionBadge;
 
-    public string Copyright => string.IsNullOrWhiteSpace(Metadata.Copyright)
+    public string Copyright => string.IsNullOrWhiteSpace(Metadata.DisplayCopyright)
         ? LocalizationService.Get("Loc_LocalSavedCaption")
-        : Metadata.Copyright;
+        : Metadata.DisplayCopyright;
 
     public bool IsCurrentWallpaper
     {
