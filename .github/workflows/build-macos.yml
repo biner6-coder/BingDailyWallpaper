@@ -25,10 +25,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-macos-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-macos:
     name: Build macOS x86_64 & arm64 DMGs
-    runs-on: macos-latest
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout repository
