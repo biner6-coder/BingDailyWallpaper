@@ -95,7 +95,7 @@ powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
 bash macos/build_dmg.sh v0.3
 ```
 
-仓库亦内置了 [`.github/workflows/build-macos.yml`](.github/workflows/build-macos.yml) 工作流，由 GitHub Actions `macos-14` 云端节点自动编译生成 `x86_64` 与 `arm64` 双安装包并上传至 GitHub Releases。
+仓库亦内置了 [`.github/workflows/build-macos.yml`](.github/workflows/build-macos.yml) 工作流，由 GitHub Actions `macos-latest` 云端节点自动编译生成 `x86_64` 与 `arm64` 双安装包并上传至 GitHub Releases。
 
 工程目录说明：
 

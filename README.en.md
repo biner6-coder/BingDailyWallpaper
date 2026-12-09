@@ -95,7 +95,7 @@ powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
 bash macos/build_dmg.sh v0.3
 ```
 
-Cloud builds run automatically on GitHub Actions (`macos-14`) via [`.github/workflows/build-macos.yml`](.github/workflows/build-macos.yml) and attach both `.dmg` installers to GitHub Releases.
+Cloud builds run automatically on GitHub Actions (`macos-latest`) via [`.github/workflows/build-macos.yml`](.github/workflows/build-macos.yml) and attach both `.dmg` installers to GitHub Releases.
 
 Project layout:
 
