@@ -1,0 +1,635 @@
+import Foundation
+
+struct LanguageOption: Identifiable, Hashable {
+    let code: String
+    let nativeName: String
+    var id: String { code }
+
+    static let supported: [LanguageOption] = [
+        LanguageOption(code: "zh-CN", nativeName: "简体中文"),
+        LanguageOption(code: "zh-TW", nativeName: "繁體中文"),
+        LanguageOption(code: "en-US", nativeName: "English"),
+        LanguageOption(code: "ja-JP", nativeName: "日本語"),
+        LanguageOption(code: "ko-KR", nativeName: "한국어")
+    ]
+}
+
+final class LocalizationManager: ObservableObject {
+    static let shared = LocalizationManager()
+
+    @Published private(set) var currentLanguage: String = "zh-CN"
+    private var table: [String: String] = LocalizationManager.zhCN
+
+    private init() {}
+
+    func apply(language code: String) {
+        let normalized = LanguageOption.supported.first(where: { $0.code.caseInsensitiveCompare(code) == .orderedSame })?.code ?? "zh-CN"
+        table = Self.dictionary(for: normalized)
+        currentLanguage = normalized
+    }
+
+    func t(_ key: String) -> String {
+        table[key] ?? Self.zhCN[key] ?? key
+    }
+
+    func f(_ key: String, _ args: CVarArg...) -> String {
+        let pattern = t(key)
+        let normalizedArgs: [CVarArg] = args.map { arg in
+            if let intVal = arg as? Int {
+                return Int32(clamping: intVal)
+            }
+            return arg
+        }
+        return String(format: pattern, arguments: normalizedArgs)
+    }
+
+    private static func dictionary(for code: String) -> [String: String] {
+        switch code {
+        case "zh-TW": return zhTW
+        case "en-US": return enUS
+        case "ja-JP": return jaJP
+        case "ko-KR": return koKR
+        default: return zhCN
+        }
+    }
+
+    static let zhCN: [String: String] = [
+        "BrandSubtitle": "v0.3 · 微软必应每日壁纸",
+        "NavToday": "今日必应壁纸",
+        "NavHistory": "本地历史壁纸",
+        "NavSettings": "应用设置",
+        "SidebarScheduleFmt": "定时更换：%@ (%@)",
+        "SidebarScheduleOffFmt": "定时更换：已关闭 (%@)",
+        "StatusReady": "就绪",
+        "BtnExitApp": "完全退出程序",
+        "DefaultWallpaperTitle": "必应每日壁纸",
+        "BadgeOnline": "在线",
+
+        "TodayHeader": "今日必应高清壁纸",
+        "TodaySubHeader": "微软 Bing 官方每日精选图源 · 自动下载并更新桌面壁纸",
+        "BtnUpdateNow": "立即获取并更换今日壁纸",
+        "BtnUpdating": "正在获取并下载...",
+        "PreviewEmptyLine1": "正在获取或等待加载今日必应壁纸...",
+        "PreviewEmptyLine2": "点击右上角“立即获取并更换今日壁纸”即可立即拉取",
+        "TodayDefaultTitle": "尚未加载今日必应壁纸",
+        "TodayDefaultDesc": "应用会按设定策略自动从微软必应官方源下载 1080P / 4K 壁纸并设为桌面壁纸。",
+        "BtnOpen1080": "打开 1080P 文件夹",
+        "BtnOpen4K": "打开 4K 文件夹",
+        "BtnViewCopyright": "查看必应壁纸详情",
+
+        "HistoryHeader": "本地已下载历史壁纸",
+        "HistorySummaryFmt": "共找到 %d 张本地已下载壁纸（支持一键设为桌面壁纸）",
+        "BtnRefreshList": "刷新列表",
+        "HistoryEmptyTitle": "暂无本地已下载壁纸",
+        "HistoryEmptyDesc": "可在设置页点击“下载前几天壁纸”，或在主页点击“立即获取”拉取壁纸。",
+        "BadgeCurrent": "当前壁纸",
+        "BtnSetDesktop": "设为桌面壁纸",
+        "BtnOpenLocation": "在访达中显示",
+        "LocalSavedCaption": "本地已保存高清壁纸",
+
+        "SettingsHeader": "应用设置",
+        "SettingsSubHeader": "配置界面外观、自动获取与定时更换、下载目录与往期拉取、自动清理及版本更新",
+
+        "SecGeneralTitle": "1. 常规与界面外观",
+        "SecGeneralDesc": "切换界面显示语言、白天/黑夜主题配色以及登录自启与菜单栏常驻行为",
+        "LabelLanguage": "界面显示语言：",
+        "LabelTheme": "界面主题模式：",
+        "ThemeLight": "☀️ 白天主题",
+        "ThemeDark": "🌙 黑夜主题",
+        "ChkAutoStart": "登录 macOS 时自动启动（后台静默驻留顶部菜单栏）",
+        "ChkMinToTray": "关闭主界面窗口时保留在顶部菜单栏常驻（不中断后台自动更换任务）",
+
+        "SecScheduleTitle": "2. 自动获取与定时更换",
+        "SecScheduleDesc": "设置必应图片源地区、软件启动后延迟拉取以及每日定时获取并更换最新壁纸的时间",
+        "LabelRegion": "必应图片源地区：",
+        "ChkStartupDelayPrefix": "启动本软件",
+        "ChkStartupDelaySuffix": "分钟后，获取一次最新壁纸并设为当前桌面壁纸",
+        "ChkDailySchedule": "每日定时更换最新壁纸（更换壁纸前会自动获取一次最新壁纸）：",
+        "LabelScheduleTime": "更换时间：",
+        "Label24Hour": "（24 小时制，可手动输入 00:00 ~ 23:59）",
+
+        "SecDownloadTitle": "3. 壁纸清晰度、保存位置与往期拉取",
+        "SecDownloadDesc": "默认保存在系统“图片 (Pictures)”目录下的 1080P 和 4K 两个文件夹，也可分别指定任意位置",
+        "LabelResMode": "自动下载清晰度选择：",
+        "ModeBoth": "1080P 和 4K 都下载（优先用 4K 设为壁纸）",
+        "Mode1080": "仅下载 1080P (1920×1080)",
+        "Mode4K": "仅下载 4K 超清 (3840×2160)",
+        "LabelFolder1080": "1080P 壁纸保存位置：",
+        "LabelFolder4K": "4K 壁纸保存位置：",
+        "BtnBrowse": "选择目录...",
+        "BtnOpenShort": "打开",
+        "LabelPastWallpapers": "拉取前几天的壁纸：",
+        "PastDays3": "前 3 天",
+        "PastDays7": "前 7 天",
+        "PastDays14": "前 14 天",
+        "BtnDownloadPast": "下载前几天壁纸",
+        "DownloadingPastFmt": "正在拉取往期壁纸 (%d/%d)...",
+        "DownloadPastDoneFmt": "成功下载并导入 %d 张往期必应壁纸！可在“本地历史壁纸”页一键切换。",
+
+        "SecCleanupTitle": "4. 自动清理历史壁纸",
+        "SecCleanupDesc": "自动清理 1080P 与 4K 保存文件夹中超过保留天数的旧壁纸，释放磁盘空间（关闭后永久保留）",
+        "ChkAutoCleanup": "开启自动清理过期壁纸（取消勾选则关闭自动清理）",
+        "LabelKeepRecent": "保留最近",
+        "LabelKeepDaysSuffix": "天的壁纸（默认 30 天，可输入 1 ~ 3650）",
+        "BtnCleanNow": "立即执行清理",
+
+        "SecAboutTitle": "5. 关于与版本更新",
+        "LabelCurrentVersion": "当前版本：",
+        "LabelGitHubRepo": "开源仓库：",
+        "BtnOpenGitHub": "访问 GitHub 主页",
+        "BtnCheckUpdate": "检查更新",
+        "CheckingUpdate": "正在检查更新...",
+        "UpdateUpToDateFmt": "当前已是最新版本 (v%@)",
+        "UpdateFoundTitleFmt": "发现新版本 %@",
+        "UpdateFoundPrompt": "是否立即打开 GitHub 下载页面？",
+        "BtnOpenDownload": "打开下载页",
+        "BtnCancel": "取消",
+        "UpdateErrorFmt": "检查更新失败：%@",
+
+        "SaveHintDefault": "修改定时、目录或清理策略后请点击右侧“保存设置”生效",
+        "SaveHintSavedFmt": "✓ 设置已于 %@ 保存并生效",
+        "BtnSaveSettings": "保存设置",
+
+        "TrayOpen": "打开主界面",
+        "TrayUpdateNow": "立即获取并更换今日壁纸",
+        "TrayOpen1080": "打开 1080P 保存文件夹",
+        "TrayOpen4K": "打开 4K 保存文件夹",
+        "TrayExit": "退出 BingDailyWallpaper",
+
+        "StatusFetchingFmt": "正在从微软必应 (%@) 获取最新高清壁纸...",
+        "StatusDownloadingFmt": "正在下载壁纸《%@》...",
+        "StatusUpdatedFmt": "壁纸已更新为《%@》(%@)",
+        "StatusSwitchedFmt": "已切换壁纸为《%@》",
+        "StatusFailedFmt": "更新失败：%@",
+        "CleanupDoneFmt": "清理完成：已删除 %d 张超过 %d 天的旧壁纸（释放 %.2f MB 空间）。",
+        "CleanupNoneFmt": "当前没有超过 %d 天的过期壁纸需要清理。",
+        "ValidationEmptyFolder": "1080P 和 4K 保存路径不能为空。",
+        "ValidationDays": "请输入有效的保留天数（1 ~ 3650 之间的整数）。",
+        "ValidationStartupMin": "启动后等待分钟数请输入 1 ~ 1440 之间的整数。",
+        "ValidationScheduleTime": "请输入有效的 24 小时制更换时间（小时 0 ~ 23，分钟 0 ~ 59）。"
+    ]
+
+    static let zhTW: [String: String] = [
+        "BrandSubtitle": "v0.3 · 微軟必應每日桌布",
+        "NavToday": "今日必應桌布",
+        "NavHistory": "本機歷史桌布",
+        "NavSettings": "應用程式設定",
+        "SidebarScheduleFmt": "定時更換：%@ (%@)",
+        "SidebarScheduleOffFmt": "定時更換：已關閉 (%@)",
+        "StatusReady": "就緒",
+        "BtnExitApp": "完全結束程式",
+        "DefaultWallpaperTitle": "必應每日桌布",
+        "BadgeOnline": "線上",
+
+        "TodayHeader": "今日必應高畫質桌布",
+        "TodaySubHeader": "微軟 Bing 官方每日精選圖源 · 自動下載並更換桌面桌布",
+        "BtnUpdateNow": "立即取得並更換今日桌布",
+        "BtnUpdating": "正在取得並下載...",
+        "PreviewEmptyLine1": "正在取得或等待載入今日必應桌布...",
+        "PreviewEmptyLine2": "點擊右上角「立即取得並更換今日桌布」即可立即拉取",
+        "TodayDefaultTitle": "尚未載入今日必應桌布",
+        "TodayDefaultDesc": "程式會依設定策略自動從微軟必應官方來源下載 1080P / 4K 桌布並設為桌面桌布。",
+        "BtnOpen1080": "開啟 1080P 資料夾",
+        "BtnOpen4K": "開啟 4K 資料夾",
+        "BtnViewCopyright": "查看必應桌布詳情",
+
+        "HistoryHeader": "本機已下載歷史桌布",
+        "HistorySummaryFmt": "共找到 %d 張本機已下載桌布（支援一鍵設為桌面桌布）",
+        "BtnRefreshList": "重新整理",
+        "HistoryEmptyTitle": "尚無本機已下載桌布",
+        "HistoryEmptyDesc": "可在設定頁點擊「下載前幾天桌布」，或在首頁點擊「立即取得」拉取桌布。",
+        "BadgeCurrent": "目前桌布",
+        "BtnSetDesktop": "設為桌面桌布",
+        "BtnOpenLocation": "在 Finder 中顯示",
+        "LocalSavedCaption": "本機已儲存高畫質桌布",
+
+        "SettingsHeader": "應用程式設定",
+        "SettingsSubHeader": "設定介面外觀、自動取得與定時更換、下載目錄與往期拉取、自動清理及版本更新",
+
+        "SecGeneralTitle": "1. 一般與介面外觀",
+        "SecGeneralDesc": "切換介面顯示語言、白天/黑夜主題配色以及登入自動啟動與選單列常駐行為",
+        "LabelLanguage": "介面顯示語言：",
+        "LabelTheme": "介面主題模式：",
+        "ThemeLight": "☀️ 白天主題",
+        "ThemeDark": "🌙 黑夜主題",
+        "ChkAutoStart": "登入 macOS 時自動啟動（背景常駐頂部選單列）",
+        "ChkMinToTray": "關閉主視窗時保留於選單列常駐（不中斷背景自動更換任務）",
+
+        "SecScheduleTitle": "2. 自動取得與定時更換",
+        "SecScheduleDesc": "設定必應圖片來源地區、軟體啟動後延遲拉取以及每日定時取得並更換最新桌布的時間",
+        "LabelRegion": "必應圖片來源地區：",
+        "ChkStartupDelayPrefix": "啟動本軟體",
+        "ChkStartupDelaySuffix": "分鐘後，取得一次最新桌布並設為目前桌面桌布",
+        "ChkDailySchedule": "每日定時更換最新桌布（更換桌布前會自動取得一次最新桌布）：",
+        "LabelScheduleTime": "更換時間：",
+        "Label24Hour": "（24 小時制，可手動輸入 00:00 ~ 23:59）",
+
+        "SecDownloadTitle": "3. 桌布畫質、儲存位置與往期拉取",
+        "SecDownloadDesc": "預設儲存在系統「圖片 (Pictures)」目錄下的 1080P 和 4K 兩個資料夾，也可分別指定任意位置",
+        "LabelResMode": "自動下載畫質選擇：",
+        "ModeBoth": "1080P 和 4K 都下載（優先用 4K 設為桌布）",
+        "Mode1080": "僅下載 1080P (1920×1080)",
+        "Mode4K": "僅下載 4K 超高畫質 (3840×2160)",
+        "LabelFolder1080": "1080P 桌布儲存位置：",
+        "LabelFolder4K": "4K 桌布儲存位置：",
+        "BtnBrowse": "選擇目錄...",
+        "BtnOpenShort": "開啟",
+        "LabelPastWallpapers": "拉取前幾天的桌布：",
+        "PastDays3": "前 3 天",
+        "PastDays7": "前 7 天",
+        "PastDays14": "前 14 天",
+        "BtnDownloadPast": "下載前幾天桌布",
+        "DownloadingPastFmt": "正在拉取往期桌布 (%d/%d)...",
+        "DownloadPastDoneFmt": "成功下載並匯入 %d 張往期必應桌布！可在「本機歷史桌布」頁一鍵切換。",
+
+        "SecCleanupTitle": "4. 自動清理歷史桌布",
+        "SecCleanupDesc": "自動清理 1080P 與 4K 資料夾中超過保留天數的舊桌布（關閉後永久保留）",
+        "ChkAutoCleanup": "開啟自動清理過期桌布（取消勾選則關閉自動清理）",
+        "LabelKeepRecent": "保留最近",
+        "LabelKeepDaysSuffix": "天的桌布（預設 30 天，可輸入 1 ~ 3650）",
+        "BtnCleanNow": "立即執行清理",
+
+        "SecAboutTitle": "5. 關於與版本更新",
+        "LabelCurrentVersion": "目前版本：",
+        "LabelGitHubRepo": "開源專案：",
+        "BtnOpenGitHub": "造訪 GitHub 主頁",
+        "BtnCheckUpdate": "檢查更新",
+        "CheckingUpdate": "正在檢查更新...",
+        "UpdateUpToDateFmt": "目前已是最新版本 (v%@)",
+        "UpdateFoundTitleFmt": "發現新版本 %@",
+        "UpdateFoundPrompt": "是否立即開啟 GitHub 下載頁面？",
+        "BtnOpenDownload": "開啟下載頁",
+        "BtnCancel": "取消",
+        "UpdateErrorFmt": "檢查更新失敗：%@",
+
+        "SaveHintDefault": "修改定時、目錄或清理策略後請點擊右側「儲存設定」生效",
+        "SaveHintSavedFmt": "✓ 設定已於 %@ 儲存並生效",
+        "BtnSaveSettings": "儲存設定",
+
+        "TrayOpen": "開啟主介面",
+        "TrayUpdateNow": "立即取得並更換今日桌布",
+        "TrayOpen1080": "開啟 1080P 儲存資料夾",
+        "TrayOpen4K": "開啟 4K 儲存資料夾",
+        "TrayExit": "結束 BingDailyWallpaper",
+
+        "StatusFetchingFmt": "正在從微軟必應 (%@) 取得最新高畫質桌布...",
+        "StatusDownloadingFmt": "正在下載桌布《%@》...",
+        "StatusUpdatedFmt": "桌布已更新為《%@》(%@)",
+        "StatusSwitchedFmt": "已切換桌布為《%@》",
+        "StatusFailedFmt": "更新失敗：%@",
+        "CleanupDoneFmt": "清理完成：已刪除 %d 張超過 %d 天的舊桌布（釋放 %.2f MB 空間）。",
+        "CleanupNoneFmt": "目前沒有超過 %d 天的過期桌布需要清理。",
+        "ValidationEmptyFolder": "1080P 和 4K 儲存路徑不能為空。",
+        "ValidationDays": "請輸入有效的保留天數（1 ~ 3650 之間的整數）。",
+        "ValidationStartupMin": "啟動後等待分鐘數請輸入 1 ~ 1440 之間的整數。",
+        "ValidationScheduleTime": "請輸入有效的 24 小時制更換時間（小時 0 ~ 23，分鐘 0 ~ 59）。"
+    ]
+
+    static let enUS: [String: String] = [
+        "BrandSubtitle": "v0.3 · Bing Daily Wallpaper",
+        "NavToday": "Today's Wallpaper",
+        "NavHistory": "Local History",
+        "NavSettings": "Settings",
+        "SidebarScheduleFmt": "Daily at %@ (%@)",
+        "SidebarScheduleOffFmt": "Schedule: Off (%@)",
+        "StatusReady": "Ready",
+        "BtnExitApp": "Quit Application",
+        "DefaultWallpaperTitle": "Bing Daily Wallpaper",
+        "BadgeOnline": "Online",
+
+        "TodayHeader": "Today's Bing Wallpaper",
+        "TodaySubHeader": "Official Microsoft Bing daily feed · Auto download & desktop switcher",
+        "BtnUpdateNow": "Fetch & Apply Today's Wallpaper",
+        "BtnUpdating": "Fetching & Downloading...",
+        "PreviewEmptyLine1": "Waiting to load today's Bing wallpaper...",
+        "PreviewEmptyLine2": "Click \"Fetch & Apply Today's Wallpaper\" at the top right to download now",
+        "TodayDefaultTitle": "Today's wallpaper not loaded yet",
+        "TodayDefaultDesc": "Automatically downloads 1080P / 4K UHD wallpapers from Microsoft Bing and updates your Mac desktop.",
+        "BtnOpen1080": "Open 1080P Folder",
+        "BtnOpen4K": "Open 4K Folder",
+        "BtnViewCopyright": "View Story on Bing",
+
+        "HistoryHeader": "Downloaded Wallpaper History",
+        "HistorySummaryFmt": "%d downloaded wallpaper(s) found locally (one-click apply to desktop)",
+        "BtnRefreshList": "Refresh",
+        "HistoryEmptyTitle": "No downloaded wallpapers yet",
+        "HistoryEmptyDesc": "Use \"Fetch wallpapers from past days\" in Settings or click \"Fetch & Apply\" on Today's tab.",
+        "BadgeCurrent": "Active",
+        "BtnSetDesktop": "Set as Desktop",
+        "BtnOpenLocation": "Reveal in Finder",
+        "LocalSavedCaption": "Locally saved high-resolution wallpaper",
+
+        "SettingsHeader": "Application Settings",
+        "SettingsSubHeader": "Configure appearance, startup & scheduled updates, save folders, past wallpapers, cleanup & updates",
+
+        "SecGeneralTitle": "1. General & Appearance",
+        "SecGeneralDesc": "Switch display language, Light / Dark theme, Login Item startup, and menu bar residency",
+        "LabelLanguage": "Display Language:",
+        "LabelTheme": "Appearance Theme:",
+        "ThemeLight": "☀️ Light Theme (Day)",
+        "ThemeDark": "🌙 Dark Theme (Night)",
+        "ChkAutoStart": "Start automatically at macOS login (runs quietly in menu bar)",
+        "ChkMinToTray": "Keep running in menu bar when closing main window",
+
+        "SecScheduleTitle": "2. Automatic Fetch & Schedule",
+        "SecScheduleDesc": "Configure Bing region, delayed fetch after app launch, and manual daily wallpaper update time",
+        "LabelRegion": "Bing Market / Region:",
+        "ChkStartupDelayPrefix": "Fetch and set the latest desktop wallpaper",
+        "ChkStartupDelaySuffix": "minute(s) after launching this app",
+        "ChkDailySchedule": "Change to latest wallpaper daily at a set time (fetches latest wallpaper right before changing):",
+        "LabelScheduleTime": "Change Time:",
+        "Label24Hour": "(24-hour format, manual input 00:00 ~ 23:59)",
+
+        "SecDownloadTitle": "3. Resolution, Save Folders & Past Wallpapers",
+        "SecDownloadDesc": "Defaults to 1080P and 4K folders inside your Pictures library, or pick any two custom folders",
+        "LabelResMode": "Download Resolution:",
+        "ModeBoth": "Download both 1080P & 4K (prefer 4K for desktop)",
+        "Mode1080": "1080P Full HD only (1920×1080)",
+        "Mode4K": "4K UHD only (3840×2160)",
+        "LabelFolder1080": "1080P Save Folder:",
+        "LabelFolder4K": "4K Save Folder:",
+        "BtnBrowse": "Browse...",
+        "BtnOpenShort": "Open",
+        "LabelPastWallpapers": "Fetch wallpapers from past days:",
+        "PastDays3": "Past 3 days",
+        "PastDays7": "Past 7 days",
+        "PastDays14": "Past 14 days",
+        "BtnDownloadPast": "Download Past Wallpapers",
+        "DownloadingPastFmt": "Fetching past wallpapers (%d/%d)...",
+        "DownloadPastDoneFmt": "Downloaded %d past Bing wallpapers! Switch anytime in Local History.",
+
+        "SecCleanupTitle": "4. Automatic Wallpaper Cleanup",
+        "SecCleanupDesc": "Automatically deletes wallpapers older than the retention period (uncheck to keep forever)",
+        "ChkAutoCleanup": "Enable automatic cleanup of expired wallpapers",
+        "LabelKeepRecent": "Keep recent",
+        "LabelKeepDaysSuffix": "days of wallpapers (default 30, 1 ~ 3650)",
+        "BtnCleanNow": "Clean Up Now",
+
+        "SecAboutTitle": "5. About & Updates",
+        "LabelCurrentVersion": "Current Version:",
+        "LabelGitHubRepo": "GitHub Repository:",
+        "BtnOpenGitHub": "Open GitHub Repo",
+        "BtnCheckUpdate": "Check for Updates",
+        "CheckingUpdate": "Checking...",
+        "UpdateUpToDateFmt": "You are on the latest version (v%@)",
+        "UpdateFoundTitleFmt": "New version %@ available!",
+        "UpdateFoundPrompt": "Open the GitHub Releases download page now?",
+        "BtnOpenDownload": "Open Releases",
+        "BtnCancel": "Cancel",
+        "UpdateErrorFmt": "Update check failed: %@",
+
+        "SaveHintDefault": "Click \"Save Settings\" on the right to apply schedule, folder, or cleanup changes",
+        "SaveHintSavedFmt": "✓ Settings saved at %@",
+        "BtnSaveSettings": "Save Settings",
+
+        "TrayOpen": "Open Main Window",
+        "TrayUpdateNow": "Fetch & Apply Today's Wallpaper",
+        "TrayOpen1080": "Open 1080P Folder",
+        "TrayOpen4K": "Open 4K Folder",
+        "TrayExit": "Quit BingDailyWallpaper",
+
+        "StatusFetchingFmt": "Fetching latest wallpaper from Microsoft Bing (%@)...",
+        "StatusDownloadingFmt": "Downloading \"%@\"...",
+        "StatusUpdatedFmt": "Wallpaper updated to \"%@\" (%@)",
+        "StatusSwitchedFmt": "Switched wallpaper to \"%@\"",
+        "StatusFailedFmt": "Update failed: %@",
+        "CleanupDoneFmt": "Cleanup complete: removed %d file(s) older than %d days (%.2f MB freed).",
+        "CleanupNoneFmt": "No wallpapers older than %d days found.",
+        "ValidationEmptyFolder": "1080P and 4K folder paths cannot be empty.",
+        "ValidationDays": "Please enter a valid retention period between 1 and 3650 days.",
+        "ValidationStartupMin": "Startup delay must be an integer between 1 and 1440 minutes.",
+        "ValidationScheduleTime": "Please enter a valid 24-hour time (Hour 0 ~ 23, Minute 0 ~ 59)."
+    ]
+
+    static let jaJP: [String: String] = [
+        "BrandSubtitle": "v0.3 · Microsoft Bing 毎日の壁紙",
+        "NavToday": "今日の壁紙",
+        "NavHistory": "ダウンロード履歴",
+        "NavSettings": "設定",
+        "SidebarScheduleFmt": "毎日更新：%@ (%@)",
+        "SidebarScheduleOffFmt": "定時更新：オフ (%@)",
+        "StatusReady": "待機中",
+        "BtnExitApp": "アプリを終了",
+        "DefaultWallpaperTitle": "Bing 毎日の壁紙",
+        "BadgeOnline": "オンライン",
+
+        "TodayHeader": "今日の Bing 高画質壁紙",
+        "TodaySubHeader": "Microsoft Bing 公式日替わり壁紙 · 自動ダウンロード＆壁紙変更",
+        "BtnUpdateNow": "今すぐ取得して壁紙を変更",
+        "BtnUpdating": "取得・ダウンロード中...",
+        "PreviewEmptyLine1": "今日の Bing 壁紙を読み込んでいます...",
+        "PreviewEmptyLine2": "右上の「今すぐ取得して壁紙を変更」をクリックするとすぐに取得できます",
+        "TodayDefaultTitle": "今日の壁紙はまだ読み込まれていません",
+        "TodayDefaultDesc": "設定したスケジュールに従い Microsoft Bing から 1080P / 4K 壁紙をダウンロードしてデスクトップに設定します。",
+        "BtnOpen1080": "1080P フォルダーを開く",
+        "BtnOpen4K": "4K フォルダーを開く",
+        "BtnViewCopyright": "Bing で詳細を見る",
+
+        "HistoryHeader": "保存済みの壁紙履歴",
+        "HistorySummaryFmt": "保存済みの壁紙が %d 枚あります（ワンクリックでデスクトップ壁紙に設定可能）",
+        "BtnRefreshList": "リストを更新",
+        "HistoryEmptyTitle": "保存済みの壁紙がありません",
+        "HistoryEmptyDesc": "設定画面の「過去数日分の壁紙を取得」またはホーム画面の「今すぐ取得」をご利用ください。",
+        "BadgeCurrent": "使用中",
+        "BtnSetDesktop": "デスクトップに設定",
+        "BtnOpenLocation": "Finder で表示",
+        "LocalSavedCaption": "ローカルに保存された高画質壁紙",
+
+        "SettingsHeader": "アプリケーション設定",
+        "SettingsSubHeader": "外観テーマ、自動取得・スケジュール、保存先と過去の壁紙取得、自動整理、アップデート確認",
+
+        "SecGeneralTitle": "1. 一般と外観テーマ",
+        "SecGeneralDesc": "表示言語、ライト（昼）/ ダーク（夜）テーマ、ログイン時の起動とメニューバー常駐を設定します",
+        "LabelLanguage": "表示言語：",
+        "LabelTheme": "カラーテーマ：",
+        "ThemeLight": "☀️ ライトテーマ（昼）",
+        "ThemeDark": "🌙 ダークテーマ（夜）",
+        "ChkAutoStart": "macOS ログイン時に自動起動（メニューバーに常駐）",
+        "ChkMinToTray": "ウィンドウを閉じてもメニューバーに常駐させる",
+
+        "SecScheduleTitle": "2. 自動取得とスケジュール更新",
+        "SecScheduleDesc": "Bing 画像ソース地域、アプリ起動後の遅延取得、および毎日の壁紙更新時刻を設定します",
+        "LabelRegion": "Bing 画像ソース地域：",
+        "ChkStartupDelayPrefix": "アプリ起動から",
+        "ChkStartupDelaySuffix": "分後に最新の壁紙を取得してデスクトップに設定する",
+        "ChkDailySchedule": "毎日指定した時刻に最新の壁紙へ変更する（変更前に最新画像を自動取得します）：",
+        "LabelScheduleTime": "更新時刻：",
+        "Label24Hour": "（24時間表記、00:00 〜 23:59 を直接入力可能）",
+
+        "SecDownloadTitle": "3. 解像度・保存先フォルダー・過去の壁紙取得",
+        "SecDownloadDesc": "既定では「ピクチャ」内の 1080P / 4K フォルダーに保存され、任意の場所を個別に指定できます",
+        "LabelResMode": "自動ダウンロード解像度：",
+        "ModeBoth": "1080P と 4K の両方を保存（壁紙には 4K を優先使用）",
+        "Mode1080": "1080P フル HD のみ (1920×1080)",
+        "Mode4K": "4K UHD のみ (3840×2160)",
+        "LabelFolder1080": "1080P 保存先フォルダー：",
+        "LabelFolder4K": "4K 保存先フォルダー：",
+        "BtnBrowse": "参照...",
+        "BtnOpenShort": "開く",
+        "LabelPastWallpapers": "過去数日分の壁紙を取得：",
+        "PastDays3": "過去 3 日分",
+        "PastDays7": "過去 7 日分",
+        "PastDays14": "過去 14 日分",
+        "BtnDownloadPast": "過去の壁紙をダウンロード",
+        "DownloadingPastFmt": "過去の壁紙を取得中 (%d/%d)...",
+        "DownloadPastDoneFmt": "直近 %d 枚の Bing 壁紙を取得しました！「ダウンロード履歴」から切り替えられます。",
+
+        "SecCleanupTitle": "4. 古い壁紙の自動クリーンアップ",
+        "SecCleanupDesc": "保存日数を過ぎた古い壁紙を自動削除して容量を節約します（オフにすると永久保存）",
+        "ChkAutoCleanup": "古い壁紙の自動クリーンアップを有効にする",
+        "LabelKeepRecent": "直近",
+        "LabelKeepDaysSuffix": "日分を保持（既定 30 日、1〜3650）",
+        "BtnCleanNow": "今すぐ整理",
+
+        "SecAboutTitle": "5. バージョン情報とアップデート",
+        "LabelCurrentVersion": "現在のバージョン：",
+        "LabelGitHubRepo": "GitHub リポジトリ：",
+        "BtnOpenGitHub": "GitHub を開く",
+        "BtnCheckUpdate": "アップデートを確認",
+        "CheckingUpdate": "確認中...",
+        "UpdateUpToDateFmt": "最新バージョンを使用中です (v%@)",
+        "UpdateFoundTitleFmt": "新しいバージョン %@ が見つかりました！",
+        "UpdateFoundPrompt": "GitHub のダウンロードページを開きますか？",
+        "BtnOpenDownload": "ダウンロードページを開く",
+        "BtnCancel": "キャンセル",
+        "UpdateErrorFmt": "アップデート確認に失敗しました：%@",
+
+        "SaveHintDefault": "スケジュールやフォルダーを変更した後は右側の「設定を保存」をクリックしてください",
+        "SaveHintSavedFmt": "✓ %@ に設定を保存しました",
+        "BtnSaveSettings": "設定を保存",
+
+        "TrayOpen": "メイン画面を開く",
+        "TrayUpdateNow": "今すぐ今日の壁紙を取得",
+        "TrayOpen1080": "1080P フォルダーを開く",
+        "TrayOpen4K": "4K フォルダーを開く",
+        "TrayExit": "BingDailyWallpaper を終了",
+
+        "StatusFetchingFmt": "Microsoft Bing (%@) から最新の壁紙を取得中...",
+        "StatusDownloadingFmt": "壁紙「%@」をダウンロード中...",
+        "StatusUpdatedFmt": "壁紙を「%@」(%@) に更新しました",
+        "StatusSwitchedFmt": "壁紙を「%@」に切り替えました",
+        "StatusFailedFmt": "更新失敗：%@",
+        "CleanupDoneFmt": "整理完了：%2$d 日以上前の壁紙 %1$d 枚を削除しました（%3$.2f MB 解放）。",
+        "CleanupNoneFmt": "%d 日以上経過した古い壁紙はありません。",
+        "ValidationEmptyFolder": "1080P と 4K の保存先パスを入力してください。",
+        "ValidationDays": "保持日数は 1 〜 3650 の整数で入力してください。",
+        "ValidationStartupMin": "起動後の待機分数は 1 〜 1440 の整数で入力してください。",
+        "ValidationScheduleTime": "有効な24時間表記の時刻を入力してください（時 0〜23、分 0〜59）。"
+    ]
+
+    static let koKR: [String: String] = [
+        "BrandSubtitle": "v0.3 · Microsoft Bing 오늘의 배경화면",
+        "NavToday": "오늘의 배경화면",
+        "NavHistory": "로컬 히스토리",
+        "NavSettings": "설정",
+        "SidebarScheduleFmt": "예약 변경: %@ (%@)",
+        "SidebarScheduleOffFmt": "예약 변경: 꺼짐 (%@)",
+        "StatusReady": "준비됨",
+        "BtnExitApp": "프로그램 완전 종료",
+        "DefaultWallpaperTitle": "Bing 오늘의 배경화면",
+        "BadgeOnline": "온라인",
+
+        "TodayHeader": "오늘의 Bing 고화질 배경화면",
+        "TodaySubHeader": "Microsoft Bing 공식 일일 이미지 · 자동 다운로드 및 바탕화면 변경",
+        "BtnUpdateNow": "지금 오늘 배경화면 가져오기",
+        "BtnUpdating": "가져오는 중...",
+        "PreviewEmptyLine1": "오늘의 Bing 배경화면을 불러오는 중입니다...",
+        "PreviewEmptyLine2": "오른쪽 상단의 '지금 오늘 배경화면 가져오기' 버튼을 클릭하세요",
+        "TodayDefaultTitle": "오늘의 배경화면이 아직 로드되지 않았습니다",
+        "TodayDefaultDesc": "설정된 일정에 따라 Microsoft Bing에서 1080P / 4K 배경화면을 다운로드하여 바탕화면으로 설정합니다.",
+        "BtnOpen1080": "1080P 폴더 열기",
+        "BtnOpen4K": "4K 폴더 열기",
+        "BtnViewCopyright": "Bing에서 자세히 보기",
+
+        "HistoryHeader": "다운로드한 이전 배경화면",
+        "HistorySummaryFmt": "저장된 배경화면 총 %d장 (클릭 한 번으로 바탕화면 바로 적용)",
+        "BtnRefreshList": "목록 새로 고침",
+        "HistoryEmptyTitle": "저장된 로컬 배경화면이 없습니다",
+        "HistoryEmptyDesc": "설정에서 '지난 며칠간의 배경화면 가져오기'를 누르거나 홈에서 '지금 가져오기'를 클릭하세요.",
+        "BadgeCurrent": "현재 사용 중",
+        "BtnSetDesktop": "바탕화면 설정",
+        "BtnOpenLocation": "Finder에서 보기",
+        "LocalSavedCaption": "로컬에 저장된 고화질 배경화면",
+
+        "SettingsHeader": "애플리케이션 설정",
+        "SettingsSubHeader": "테마 및 언어, 시작 후 자동 업데이트 및 예약 변경, 저장 폴더, 이전 배경화면 가져오기, 자동 정리 및 업데이트",
+
+        "SecGeneralTitle": "1. 일반 및 외관 테마",
+        "SecGeneralDesc": "표시 언어, 낮(라이트) / 밤(다크) 테마, 로그인 시 자동 실행 및 메뉴 막대 상주를 설정합니다",
+        "LabelLanguage": "표시 언어:",
+        "LabelTheme": "테마 모드:",
+        "ThemeLight": "☀️ 라이트 테마 (낮)",
+        "ThemeDark": "🌙 다크 테마 (밤)",
+        "ChkAutoStart": "macOS 로그인 시 자동 실행 (상단 메뉴 막대에 조용히 상주)",
+        "ChkMinToTray": "메인 창을 닫을 때 상단 메뉴 막대에 계속 유지",
+
+        "SecScheduleTitle": "2. 자동 가져오기 및 예약 변경",
+        "SecScheduleDesc": "Bing 이미지 지역, 앱 실행 후 지연 업데이트 및 매일 최신 배경화면으로 변경할 시간을 설정합니다",
+        "LabelRegion": "Bing 이미지 지역:",
+        "ChkStartupDelayPrefix": "프로그램 시작",
+        "ChkStartupDelaySuffix": "분 후 최신 배경화면을 한 번 가져와 현재 바탕화면으로 설정",
+        "ChkDailySchedule": "매일 지정한 시간에 최신 배경화면으로 변경 (변경 직전에 최신 배경화면을 먼저 가져옵니다):",
+        "LabelScheduleTime": "변경 시간:",
+        "Label24Hour": "(24시간제, 00:00 ~ 23:59 직접 입력 가능)",
+
+        "SecDownloadTitle": "3. 화질, 저장 위치 및 이전 배경화면 가져오기",
+        "SecDownloadDesc": "기본적으로 시스템 '사진(Pictures)' 폴더 아래 1080P 및 4K 폴더에 저장되며 각각 변경 가능합니다",
+        "LabelResMode": "자동 다운로드 화질 선택:",
+        "ModeBoth": "1080P 및 4K 모두 다운로드 (바탕화면은 4K 우선 적용)",
+        "Mode1080": "1080P FHD만 다운로드 (1920×1080)",
+        "Mode4K": "4K UHD만 다운로드 (3840×2160)",
+        "LabelFolder1080": "1080P 저장 폴더:",
+        "LabelFolder4K": "4K 저장 폴더:",
+        "BtnBrowse": "찾아보기...",
+        "BtnOpenShort": "열기",
+        "LabelPastWallpapers": "지난 며칠간의 배경화면 가져오기:",
+        "PastDays3": "최근 3일",
+        "PastDays7": "최근 7일",
+        "PastDays14": "최근 14일",
+        "BtnDownloadPast": "지난 배경화면 다운로드",
+        "DownloadingPastFmt": "이전 배경화면 가져오는 중 (%d/%d)...",
+        "DownloadPastDoneFmt": "%d장의 이전 Bing 배경화면을 가져왔습니다! '로컬 히스토리'에서 바로 적용해 보세요.",
+
+        "SecCleanupTitle": "4. 오래된 배경화면 자동 정리",
+        "SecCleanupDesc": "보관 일수가 지난 오래된 배경화면을 자동으로 삭제합니다 (체크 해제 시 영구 보관)",
+        "ChkAutoCleanup": "오래된 배경화면 자동 정리 사용",
+        "LabelKeepRecent": "최근",
+        "LabelKeepDaysSuffix": "일간의 배경화면 보관 (기본 30일, 1 ~ 3650)",
+        "BtnCleanNow": "지금 정리 실행",
+
+        "SecAboutTitle": "5. 버전 정보 및 업데이트 확인",
+        "LabelCurrentVersion": "현재 버전:",
+        "LabelGitHubRepo": "GitHub 저장소:",
+        "BtnOpenGitHub": "GitHub 열기",
+        "BtnCheckUpdate": "업데이트 확인",
+        "CheckingUpdate": "확인 중...",
+        "UpdateUpToDateFmt": "현재 최신 버전입니다 (v%@)",
+        "UpdateFoundTitleFmt": "새 버전 %@ 출시!",
+        "UpdateFoundPrompt": "지금 GitHub 다운로드 페이지를 여시겠습니까?",
+        "BtnOpenDownload": "다운로드 페이지 열기",
+        "BtnCancel": "취소",
+        "UpdateErrorFmt": "업데이트 확인 실패: %@",
+
+        "SaveHintDefault": "예약 시간이나 저장 폴더를 변경한 후 오른쪽 '설정 저장' 버튼을 눌러 적용하세요",
+        "SaveHintSavedFmt": "✓ %@에 설정이 저장되었습니다",
+        "BtnSaveSettings": "설정 저장",
+
+        "TrayOpen": "메인 창 열기",
+        "TrayUpdateNow": "지금 오늘 배경화면 업데이트",
+        "TrayOpen1080": "1080P 폴더 열기",
+        "TrayOpen4K": "4K 폴더 열기",
+        "TrayExit": "BingDailyWallpaper 종료",
+
+        "StatusFetchingFmt": "Microsoft Bing (%@)에서 최신 배경화면을 가져오는 중...",
+        "StatusDownloadingFmt": "'%@' 다운로드 중...",
+        "StatusUpdatedFmt": "배경화면이 '%@' (%@)(으)로 변경되었습니다",
+        "StatusSwitchedFmt": "배경화면을 '%@'(으)로 전환했습니다",
+        "StatusFailedFmt": "업데이트 실패: %@",
+        "CleanupDoneFmt": "정리 완료: %2$d일이 지난 배경화면 %1$d장을 삭제했습니다 (%3$.2f MB 확보).",
+        "CleanupNoneFmt": "%d일이 지난 만료된 배경화면이 없습니다.",
+        "ValidationEmptyFolder": "1080P 및 4K 저장 경로는 비워둘 수 없습니다.",
+        "ValidationDays": "보관 일수는 1 ~ 3650 사이의 정수로 입력해 주세요.",
+        "ValidationStartupMin": "시작 후 대기 시간(분)은 1 ~ 1440 사이의 정수로 입력해 주세요.",
+        "ValidationScheduleTime": "올바른 24시간제 시간을 입력해 주세요 (시 0 ~ 23, 분 0 ~ 59)."
+    ]
+}

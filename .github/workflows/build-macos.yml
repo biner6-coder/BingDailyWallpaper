@@ -1,0 +1,89 @@
+name: Build macOS DMG (x86_64 & arm64)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - "macos/**"
+      - ".github/workflows/build-macos.yml"
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Version tag for DMG file names (e.g. v0.3)"
+        required: false
+        default: "v0.3"
+      upload_to_release:
+        description: "Upload built x86_64 & arm64 DMGs to the GitHub Release matching version_tag"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build macOS x86_64 & arm64 DMGs
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & Swift version
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Determine version tag
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            UPLOAD="true"
+          elif [[ -n "${{ inputs.version_tag }}" ]]; then
+            TAG="${{ inputs.version_tag }}"
+            UPLOAD="${{ inputs.upload_to_release }}"
+          else
+            TAG="v0.3"
+            UPLOAD="false"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "upload=${UPLOAD}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build x86_64 and arm64 DMG installers
+        run: |
+          bash macos/build_dmg.sh "${{ steps.meta.outputs.tag }}"
+
+      - name: Upload DMG artifacts to workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: BingDailyWallpaper-${{ steps.meta.outputs.tag }}-macos-dmgs
+          path: |
+            dist/BingDailyWallpaper_${{ steps.meta.outputs.tag }}-macos-x86_64.dmg
+            dist/BingDailyWallpaper_${{ steps.meta.outputs.tag }}-macos-arm64.dmg
+
+      - name: Attach x86_64 and arm64 DMGs to GitHub Release
+        if: steps.meta.outputs.upload == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Uploading macOS DMGs to existing release ${TAG}..."
+            gh release upload "${TAG}" \
+              "dist/BingDailyWallpaper_${TAG}-macos-x86_64.dmg" \
+              "dist/BingDailyWallpaper_${TAG}-macos-arm64.dmg" \
+              --clobber
+          else
+            echo "Creating release ${TAG} with macOS DMGs..."
+            gh release create "${TAG}" \
+              "dist/BingDailyWallpaper_${TAG}-macos-x86_64.dmg" \
+              "dist/BingDailyWallpaper_${TAG}-macos-arm64.dmg" \
+              --title "BingDailyWallpaper ${TAG}" \
+              --generate-notes
+          fi

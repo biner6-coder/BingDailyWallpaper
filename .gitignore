@@ -7,4 +7,8 @@ obj/
 src/BingDailyWallpaper.Setup/Payload/
 dist/
 BingDailyWallpaper_*.exe
+*.dmg
+macos/.build/
+macos/.swiftpm/
+macos/.dmg_work/
 开发要求.txt
