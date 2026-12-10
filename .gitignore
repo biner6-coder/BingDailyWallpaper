@@ -8,7 +8,14 @@ src/BingDailyWallpaper.Setup/Payload/
 dist/
 BingDailyWallpaper_*.exe
 *.dmg
+*.apk
+*.keystore
+*.jks
 macos/.build/
 macos/.swiftpm/
 macos/.dmg_work/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
 开发要求.txt

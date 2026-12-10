@@ -1,0 +1,100 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - "android/**"
+      - ".github/workflows/build-android.yml"
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Version tag for APK file name (e.g. v0.3)"
+        required: false
+        default: "v0.3"
+      upload_to_release:
+        description: "Upload built Android APK to the GitHub Release matching version_tag"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Build Signed Android Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Determine version tag
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            UPLOAD="true"
+          elif [[ -n "${{ inputs.version_tag }}" ]]; then
+            TAG="${{ inputs.version_tag }}"
+            UPLOAD="${{ inputs.upload_to_release }}"
+          else
+            TAG="v0.3"
+            UPLOAD="false"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "upload=${UPLOAD}" >> "${GITHUB_OUTPUT}"
+
+      - name: Run unit tests & build signed Android APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          bash android/build_apk.sh "${{ steps.meta.outputs.tag }}"
+
+      - name: Upload APK artifact to workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: BingDailyWallpaper-${{ steps.meta.outputs.tag }}-android-apk
+          path: dist/BingDailyWallpaper_${{ steps.meta.outputs.tag }}-android.apk
+
+      - name: Attach Android APK to GitHub Release
+        if: steps.meta.outputs.upload == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Uploading Android APK to existing release ${TAG}..."
+            gh release upload "${TAG}" \
+              "dist/BingDailyWallpaper_${TAG}-android.apk" \
+              --clobber
+          else
+            echo "Creating release ${TAG} with Android APK..."
+            gh release create "${TAG}" \
+              "dist/BingDailyWallpaper_${TAG}-android.apk" \
+              --title "BingDailyWallpaper ${TAG}" \
+              --generate-notes
+          fi
